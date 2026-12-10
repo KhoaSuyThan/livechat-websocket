@@ -1,0 +1,24 @@
+databases:
+  - name: livechat-db
+    databaseName: livechat_db
+    user: livechat_user
+    plan: free
+
+services:
+  - type: web
+    name: livechat-support-ltmmt
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/health
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: livechat-db
+          property: connectionString
+      - key: Jwt__Secret
+        generateValue: true
+      - key: Jwt__Issuer
+        value: LiveChat.Api
+      - key: Jwt__Audience
+        value: LiveChat.Client

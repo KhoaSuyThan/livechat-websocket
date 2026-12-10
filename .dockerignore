@@ -1,0 +1,12 @@
+# Bo qua toan bo tep/thu muc ngoai tru ma nguon can build Docker
+*
+!backend/
+!backend/**
+!frontend/
+!frontend/**
+
+# Loai tru thu muc build tam & dependencies local
+backend/bin/
+backend/obj/
+frontend/node_modules/
+frontend/dist/

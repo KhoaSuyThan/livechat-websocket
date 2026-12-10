@@ -1,0 +1,38 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: livechat_postgres
+    environment:
+      POSTGRES_DB: livechat_db
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres_password
+    ports:
+      - "5439:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./database/init.sql:/docker-entrypoint-initdb.d/01_init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d livechat_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: livechat_app
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PORT: "8080"
+      ConnectionStrings__DefaultConnection: "Host=postgres;Port=5432;Database=livechat_db;Username=postgres;Password=postgres_password"
+      Jwt__Secret: "LiveChatLTMMT_SuperSecretKey_2026_ChangeInProduction!"
+      Jwt__Issuer: "LiveChat.Api"
+      Jwt__Audience: "LiveChat.Client"
+    ports:
+      - "8088:8080"
+
+volumes:
+  postgres_data:
