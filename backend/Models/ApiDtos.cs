@@ -31,6 +31,50 @@ public record CreateSessionRequest(
     string? InitialMessage
 );
 
+public record RateSessionRequest(
+    [Range(1, 5)] short Rating,
+    [MaxLength(500)] string? Comment
+);
+
+public record CreateQuickReplyRequest(
+    [Required, MaxLength(30)] string Shortcut,
+    [Required, MaxLength(100)] string Title,
+    [Required, MaxLength(1000)] string Content
+);
+
+public record AttachmentDto(
+    long Id,
+    string FileName,
+    string ContentType,
+    long FileSize,
+    bool IsImage,
+    string Url,
+    bool IsAudio = false,
+    int? DurationSeconds = null
+);
+
+public record ReactionDto(
+    string Emoji,
+    long UserId,
+    string UserName
+);
+
+public record ReplyPreviewDto(
+    long Id,
+    string SenderName,
+    string Content,
+    string MsgType,
+    bool IsRecalled
+);
+
+public record QuickReplyDto(
+    long Id,
+    string Shortcut,
+    string Title,
+    string Content,
+    long? CreatedBy
+);
+
 public record SessionDto(
     long Id,
     long CustomerId,
@@ -43,7 +87,9 @@ public record SessionDto(
     DateTime CreatedAt,
     DateTime? ClosedAt,
     string? LastMessage,
-    DateTime? LastMessageAt
+    DateTime? LastMessageAt,
+    short? Rating = null,
+    string? RatingComment = null
 );
 
 public record MessageDto(
@@ -56,5 +102,11 @@ public record MessageDto(
     string Content,
     string MsgType,
     string Status,
-    DateTime CreatedAt
+    DateTime CreatedAt,
+    ReplyPreviewDto? ReplyTo = null,
+    bool IsRecalled = false,
+    DateTime? EditedAt = null,
+    AttachmentDto? Attachment = null,
+    List<ReactionDto>? Reactions = null,
+    bool IsPinned = false
 );

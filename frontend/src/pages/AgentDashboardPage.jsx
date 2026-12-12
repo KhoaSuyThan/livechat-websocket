@@ -1,9 +1,15 @@
-import { useEffect, useState } from 'react';
-import { Send, Inbox, MessageSquare, CheckCircle2, X } from 'lucide-react';
-import { sessionsApi } from '../services/api';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Inbox, MessageSquare, CheckCircle2, X, Search, Star, Zap, FolderOpen, UploadCloud } from 'lucide-react';
+import { quickRepliesApi, sessionsApi } from '../services/api';
 import { useLiveChat } from '../hooks/useLiveChat';
 import ConnectionStatusBar from '../components/ConnectionStatusBar';
 import ChatMessageList from '../components/ChatMessageList';
+import ChatComposer from '../components/ChatComposer';
+import ChatSearchBar from '../components/ChatSearchBar';
+import SessionMediaDrawer from '../components/SessionMediaDrawer';
+import SessionRatingCard from '../components/SessionRatingCard';
+import QuickReplyModal from '../components/QuickReplyModal';
+import ImageLightbox from '../components/ImageLightbox';
 import NetworkLogPanel from '../components/NetworkLogPanel';
 import ServerMonitorModal from '../components/ServerMonitorModal';
 
@@ -19,23 +25,61 @@ export default function AgentDashboardPage({ user, token, onLogout }) {
     toggleSimulateOffline,
     logs,
     unreadCounts,
+    soundEnabled,
+    toggleSound,
+    chatTheme,
+    chatThemeId,
+    setChatTheme,
     setActiveSessionId,
     notifyTyping,
-    sendMessage
+    sendMessage,
+    recallMessage,
+    editMessage,
+    toggleReaction,
+    togglePin
   } = useLiveChat(user, token);
 
   // Ho tro nhan vien mo nhieu tab phien chat cung luc
   const [openTabIds, setOpenTabIds] = useState([]);
   const [selectedId, setSelectedId] = useState(null);
-  const [inputText, setInputText] = useState('');
   const [acceptingId, setAcceptingId] = useState(null);
   const [errorMsg, setErrorMsg] = useState('');
   const [showLogs, setShowLogs] = useState(false);
   const [showMonitor, setShowMonitor] = useState(false);
+  const [showMediaDrawer, setShowMediaDrawer] = useState(false);
+
+  const [quickReplies, setQuickReplies] = useState([]);
+  const [showQuickReplyModal, setShowQuickReplyModal] = useState(false);
+
+  const [replyingTo, setReplyingTo] = useState(null);
+  const [editingMsg, setEditingMsg] = useState(null);
+  const [previewImage, setPreviewImage] = useState(null);
+  const [jumpToMsgId, setJumpToMsgId] = useState(null);
+
+  const [showSearch, setShowSearch] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchIdx, setSearchIdx] = useState(0);
+
+  const [isDragging, setIsDragging] = useState(false);
+  const [droppedBatch, setDroppedBatch] = useState(null);
+  const dragCounterRef = useRef(0);
 
   const waitingSessions = sessions.filter((s) => s.status === 'WAITING');
   const activeSessions = sessions.filter((s) => s.status === 'ACTIVE' && s.agentId === user.id);
   const closedSessions = sessions.filter((s) => s.status === 'CLOSED' && s.agentId === user.id);
+
+  const loadQuickReplies = useCallback(async () => {
+    try {
+      const list = await quickRepliesApi.list();
+      setQuickReplies(list);
+    } catch {
+      // Bo qua neu mat ket noi tam thoi
+    }
+  }, []);
+
+  useEffect(() => {
+    loadQuickReplies();
+  }, [loadQuickReplies]);
 
   // Tu dong mo tab cho cac phien ACTIVE cua nhan vien khi moi dang nhap hoac reload
   useEffect(() => {
@@ -48,6 +92,12 @@ export default function AgentDashboardPage({ user, token, onLogout }) {
 
   useEffect(() => {
     setActiveSessionId(selectedId);
+    setReplyingTo(null);
+    setEditingMsg(null);
+    setShowSearch(false);
+    setSearchQuery('');
+    setSearchIdx(0);
+    setJumpToMsgId(null);
   }, [selectedId, setActiveSessionId]);
 
   const openSessionTab = (sessionId) => {
@@ -84,12 +134,69 @@ export default function AgentDashboardPage({ user, token, onLogout }) {
   };
 
   const activeSession = sessions.find((s) => s.id === selectedId) || null;
+  const activeMessages = useMemo(
+    () => (activeSession ? messagesBySession[activeSession.id] || [] : []),
+    [activeSession, messagesBySession]
+  );
 
-  const handleSend = (e) => {
+  const matchedMsgIds = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return [];
+    return activeMessages
+      .filter((m) => m.id && !m.isRecalled && m.msgType !== 'SYSTEM' && m.content?.toLowerCase().includes(q))
+      .map((m) => m.id);
+  }, [activeMessages, searchQuery]);
+
+  useEffect(() => {
+    setSearchIdx(matchedMsgIds.length > 0 ? matchedMsgIds.length - 1 : 0);
+  }, [matchedMsgIds.length, searchQuery]);
+
+  const activeMatchMsgId = matchedMsgIds.length > 0 ? matchedMsgIds[searchIdx] : null;
+
+  const handleSearchPrev = useCallback(() => {
+    if (matchedMsgIds.length === 0) return;
+    setSearchIdx((i) => (i - 1 + matchedMsgIds.length) % matchedMsgIds.length);
+  }, [matchedMsgIds.length]);
+
+  const handleSearchNext = useCallback(() => {
+    if (matchedMsgIds.length === 0) return;
+    setSearchIdx((i) => (i + 1) % matchedMsgIds.length);
+  }, [matchedMsgIds.length]);
+
+  const handleDragEnter = (e) => {
     e.preventDefault();
-    if (!activeSession || activeSession.status !== 'ACTIVE' || !inputText.trim()) return;
-    sendMessage(activeSession.id, inputText);
-    setInputText('');
+    e.stopPropagation();
+    if (!activeSession || activeSession.status !== 'ACTIVE') return;
+    dragCounterRef.current += 1;
+    if (e.dataTransfer?.types?.includes('Files')) {
+      setIsDragging(true);
+    }
+  };
+
+  const handleDragOver = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+  };
+
+  const handleDragLeave = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    dragCounterRef.current = Math.max(0, dragCounterRef.current - 1);
+    if (dragCounterRef.current === 0) {
+      setIsDragging(false);
+    }
+  };
+
+  const handleDrop = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    dragCounterRef.current = 0;
+    setIsDragging(false);
+    if (!activeSession || activeSession.status !== 'ACTIVE') return;
+    const files = e.dataTransfer?.files;
+    if (files && files.length > 0) {
+      setDroppedBatch({ id: Date.now(), files: Array.from(files) });
+    }
   };
 
   return (
@@ -100,6 +207,10 @@ export default function AgentDashboardPage({ user, token, onLogout }) {
         wsMeta={wsMeta}
         simulatedOffline={simulatedOffline}
         onToggleSimulateOffline={toggleSimulateOffline}
+        soundEnabled={soundEnabled}
+        onToggleSound={toggleSound}
+        chatThemeId={chatThemeId}
+        onChangeTheme={setChatTheme}
         showLogs={showLogs}
         onToggleLogs={() => setShowLogs((v) => !v)}
         onOpenMonitor={() => setShowMonitor(true)}
@@ -141,7 +252,9 @@ export default function AgentDashboardPage({ user, token, onLogout }) {
                             s.customerOnline ? 'bg-emerald-500' : 'bg-slate-400'
                           }`}
                         />
-                        <span className="text-xs font-semibold text-slate-900">{s.customerName}</span>
+                        <span className="text-xs font-semibold text-slate-900">
+                          {s.customerName}
+                        </span>
                       </div>
                       <span className="text-[11px] text-slate-500">#{s.id}</span>
                     </div>
@@ -223,11 +336,21 @@ export default function AgentDashboardPage({ user, token, onLogout }) {
                   type="button"
                   onClick={() => openSessionTab(s.id)}
                   className={`w-full text-left px-2.5 py-2 rounded-lg text-xs transition ${
-                    selectedId === s.id ? 'bg-slate-200 text-slate-900' : 'hover:bg-slate-100 text-slate-600'
+                    selectedId === s.id
+                      ? 'bg-slate-200 text-slate-900'
+                      : 'hover:bg-slate-100 text-slate-600'
                   }`}
                 >
-                  <div className="font-medium truncate">
-                    #{s.id} · {s.customerName}
+                  <div className="flex items-center justify-between gap-1 font-medium">
+                    <span className="truncate">
+                      #{s.id} · {s.customerName}
+                    </span>
+                    {s.rating && (
+                      <span className="inline-flex items-center gap-0.5 text-[11px] text-amber-600 shrink-0">
+                        <Star className="w-3 h-3 fill-amber-400 text-amber-400" />
+                        {s.rating}
+                      </span>
+                    )}
                   </div>
                   <div className="text-[11px] text-slate-400 truncate">{s.lastMessage}</div>
                 </button>
@@ -236,8 +359,23 @@ export default function AgentDashboardPage({ user, token, onLogout }) {
           </div>
         </aside>
 
-        {/* Khu vuc chat nhieu tab song song */}
-        <main className="flex-1 flex flex-col min-w-0 bg-white">
+        {/* Khu vuc chat nhieu tab song song (ho tro keo tha anh/tep) */}
+        <main
+          onDragEnter={handleDragEnter}
+          onDragOver={handleDragOver}
+          onDragLeave={handleDragLeave}
+          onDrop={handleDrop}
+          className="relative flex-1 flex flex-col min-w-0 bg-white"
+        >
+          {isDragging && (
+            <div className="absolute inset-0 z-40 bg-indigo-600/15 backdrop-blur-[1px] border-2 border-dashed border-indigo-500 flex flex-col items-center justify-center pointer-events-none">
+              <div className="px-6 py-4 rounded-2xl bg-white shadow-xl flex flex-col items-center gap-2 text-indigo-700">
+                <UploadCloud className="w-8 h-8" />
+                <span className="text-sm font-semibold">Thả ảnh hoặc tệp vào đây để gửi</span>
+              </div>
+            </div>
+          )}
+
           {/* Thanh tab phien chat */}
           {openTabIds.length > 0 && (
             <div className="flex items-center gap-1 px-2 pt-2 bg-slate-100 border-b border-slate-200 overflow-x-auto">
@@ -286,7 +424,9 @@ export default function AgentDashboardPage({ user, token, onLogout }) {
 
           {!activeSession ? (
             <div className="flex-1 flex flex-col items-center justify-center text-slate-400 p-6 text-center">
-              <p className="text-sm font-medium text-slate-600 mb-1">Chưa chọn phiên chat nào</p>
+              <p className="text-sm font-medium text-slate-600 mb-1">
+                Chưa chọn phiên chat nào
+              </p>
               <p className="text-xs">
                 Hãy bấm &ldquo;Tiếp nhận phiên này&rdquo; ở hàng đợi hoặc chọn một phiên đang phụ trách ở cột trái.
               </p>
@@ -315,60 +455,151 @@ export default function AgentDashboardPage({ user, token, onLogout }) {
                   </div>
                 </div>
 
-                {activeSession.status === 'ACTIVE' && (
+                <div className="flex items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => handleCloseSession(activeSession.id)}
-                    className="px-3 py-1.5 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-medium"
+                    onClick={() => setShowQuickReplyModal(true)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-amber-200 bg-amber-50 hover:bg-amber-100 text-amber-800 text-xs font-medium"
+                    title="Quản lý câu trả lời mẫu (/)"
                   >
-                    Đóng phiên chat
+                    <Zap className="w-3.5 h-3.5" />
+                    <span className="hidden sm:inline">Mẫu câu</span>
                   </button>
-                )}
+
+                  <button
+                    type="button"
+                    onClick={() => setShowMediaDrawer((v) => !v)}
+                    className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border text-xs transition ${
+                      showMediaDrawer
+                        ? 'bg-indigo-50 border-indigo-300 text-indigo-700'
+                        : 'border-slate-200 text-slate-600 hover:bg-slate-100'
+                    }`}
+                    title="Kho Ảnh / Tệp / Ghi âm / Link"
+                  >
+                    <FolderOpen className="w-4 h-4" />
+                    <span className="hidden sm:inline">Kho lưu trữ</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowSearch((v) => !v);
+                      setSearchQuery('');
+                    }}
+                    className={`p-1.5 rounded-lg border text-xs transition ${
+                      showSearch
+                        ? 'bg-indigo-50 border-indigo-300 text-indigo-700'
+                        : 'border-slate-200 text-slate-600 hover:bg-slate-100'
+                    }`}
+                    title="Tìm kiếm tin nhắn trong phiên"
+                  >
+                    <Search className="w-4 h-4" />
+                  </button>
+
+                  {activeSession.status === 'ACTIVE' && (
+                    <button
+                      type="button"
+                      onClick={() => handleCloseSession(activeSession.id)}
+                      className="px-3 py-1.5 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-medium"
+                    >
+                      Đóng phiên chat
+                    </button>
+                  )}
+                </div>
               </div>
 
+              {showSearch && (
+                <ChatSearchBar
+                  query={searchQuery}
+                  onChangeQuery={setSearchQuery}
+                  matchCount={matchedMsgIds.length}
+                  activeIndex={searchIdx}
+                  onPrev={handleSearchPrev}
+                  onNext={handleSearchNext}
+                  onClose={() => {
+                    setShowSearch(false);
+                    setSearchQuery('');
+                  }}
+                />
+              )}
+
               <ChatMessageList
-                messages={messagesBySession[activeSession.id] || []}
+                messages={activeMessages}
                 currentUserId={user.id}
                 typingUserName={typingBySession[activeSession.id]}
+                theme={chatTheme}
+                sessionClosed={activeSession.status !== 'ACTIVE'}
+                searchQuery={showSearch ? searchQuery : ''}
+                activeMatchMsgId={activeMatchMsgId}
+                jumpToMsgId={jumpToMsgId}
+                onClearJump={() => setJumpToMsgId(null)}
+                onReply={(msg) => {
+                  setEditingMsg(null);
+                  setReplyingTo(msg);
+                }}
+                onEdit={(msg) => {
+                  setReplyingTo(null);
+                  setEditingMsg(msg);
+                }}
+                onRecall={(msgId) => recallMessage(activeSession.id, msgId)}
+                onToggleReaction={(msgId, emoji) => toggleReaction(activeSession.id, msgId, emoji)}
+                onTogglePin={(msgId, isPinned) => togglePin(activeSession.id, msgId, isPinned)}
+                onPreviewImage={setPreviewImage}
               />
 
-              <form onSubmit={handleSend} className="p-3 border-t border-slate-200 bg-white flex gap-2">
-                <input
-                  type="text"
-                  disabled={activeSession.status !== 'ACTIVE'}
-                  value={inputText}
-                  onChange={(e) => {
-                    setInputText(e.target.value);
-                    if (activeSession.status === 'ACTIVE') {
-                      notifyTyping(activeSession.id);
-                    }
-                  }}
-                  placeholder={
-                    activeSession.status === 'CLOSED'
-                      ? 'Phiên hỗ trợ đã đóng'
-                      : simulatedOffline || wsStatus !== 'CONNECTED'
-                      ? 'Đang mất kết nối — tin nhắn sẽ vào Outbox và tự gửi khi kết nối lại...'
-                      : `Trả lời ${activeSession.customerName}...`
-                  }
-                  className="flex-1 px-3.5 py-2 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 disabled:bg-slate-100"
-                />
-                <button
-                  type="submit"
-                  disabled={activeSession.status !== 'ACTIVE' || !inputText.trim()}
-                  className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium inline-flex items-center gap-1.5 disabled:opacity-50"
-                >
-                  <Send className="w-4 h-4" />
-                  <span>Gửi</span>
-                </button>
-              </form>
+              {activeSession.status === 'CLOSED' && (
+                <SessionRatingCard session={activeSession} isCustomer={false} />
+              )}
+
+              <ChatComposer
+                session={activeSession}
+                userRole={user.role}
+                disabled={activeSession.status !== 'ACTIVE'}
+                theme={chatTheme}
+                placeholder={
+                  activeSession.status === 'CLOSED'
+                    ? 'Phiên hỗ trợ đã đóng'
+                    : simulatedOffline || wsStatus !== 'CONNECTED'
+                    ? 'Đang mất kết nối — tin nhắn sẽ vào Outbox và tự gửi khi kết nối lại...'
+                    : `Trả lời ${activeSession.customerName} (gõ /, kéo thả/dán ảnh Ctrl+V, hoặc ghi âm)...`
+                }
+                quickReplies={quickReplies}
+                replyingTo={replyingTo}
+                editingMsg={editingMsg}
+                droppedBatch={droppedBatch}
+                onClearDroppedBatch={() => setDroppedBatch(null)}
+                onCancelReply={() => setReplyingTo(null)}
+                onCancelEdit={() => setEditingMsg(null)}
+                onSaveEdit={editMessage}
+                onSendMessage={sendMessage}
+                onNotifyTyping={notifyTyping}
+                onOpenQuickReplyModal={() => setShowQuickReplyModal(true)}
+              />
             </>
           )}
         </main>
+
+        {showMediaDrawer && activeSession && (
+          <SessionMediaDrawer
+            isOpen={showMediaDrawer}
+            onClose={() => setShowMediaDrawer(false)}
+            messages={activeMessages}
+            onPreviewImage={setPreviewImage}
+            onJumpToMessage={(msgId) => setJumpToMsgId(msgId)}
+          />
+        )}
 
         {showLogs && <NetworkLogPanel logs={logs} />}
       </div>
 
       <ServerMonitorModal isOpen={showMonitor} onClose={() => setShowMonitor(false)} />
+      <QuickReplyModal
+        isOpen={showQuickReplyModal}
+        onClose={() => setShowQuickReplyModal(false)}
+        quickReplies={quickReplies}
+        onRefresh={loadQuickReplies}
+      />
+      <ImageLightbox image={previewImage} onClose={() => setPreviewImage(null)} />
     </div>
   );
 }

@@ -6,6 +6,15 @@ Các cập nhật mới nhất luôn được đặt ở trên cùng.
 
 ---
 
+## [2026-12-12] - Nâng cấp Boxchat chuẩn Messenger/Zalo & CSKH
+- Mở rộng schema PostgreSQL (`database/init.sql`, `backend/Program.cs`, `AppDbContext.cs`) theo cơ chế idempotent an toàn (`IF NOT EXISTS`): thêm 3 bảng `attachments` (lưu ảnh/tệp `BYTEA` tối đa 5 MB), `message_reactions`, `quick_replies` (tự seed 6 mẫu câu CSKH `/chao`, `/ktra`, `/anh`, `/cho`, `/xong`, `/camon`), cùng các cột mới cho `messages` (`reply_to_msg_id`, `is_recalled`, `edited_at`, `attachment_id`) và `chat_sessions` (`rating`, `rating_comment`).
+- Bổ sung REST API (`AttachmentsController`, `QuickRepliesController`, `POST /api/sessions/{id}/rating`) và `ChatDtoMapper` ánh xạ đồng bộ `ReplyTo`, `Attachment`, `Reactions`.
+- Mở rộng giao thức WebSocket `ChatPacket` trong `ChatWebSocketHandler.cs` và `wsClient.js`: hỗ trợ gửi `IMAGE`/`FILE`/`ReplyToMsgId`, thu hồi tin nhắn (`MSG_RECALL`), chỉnh sửa tin nhắn trong 15 phút (`MSG_EDIT`), thả/đổi/gỡ cảm xúc (`MSG_REACTION`) và thông báo đánh giá (`SESSION_RATED`).
+- Nâng cấp giao diện React (`ChatComposer`, `ChatMessageList`, `ChatSearchBar`, `ImageLightbox`, `SessionRatingCard`, `QuickReplyModal`, `ConnectionStatusBar`, `CustomerChatPage`, `AgentDashboardPage`): dán ảnh `Ctrl+V`, xem ảnh Lightbox, tải tệp, bảng chọn Emoji, Reply trích dẫn cuộn tới tin gốc, Reaction, Thu hồi/Sửa, tìm kiếm tin nhắn, phân cách ngày, nút cuộn xuống mới nhất, gợi ý `/` cho Nhân viên, đánh giá 1–5 sao, âm thanh thông báo Web Audio API và badge tiêu đề tab.
+- Gỡ bỏ tính năng Sticker (`Sticker.cs`, `StickersController.cs`, bảng `stickers` và cột `sticker_id`) theo yêu cầu, giữ giao diện gọn nhẹ.
+- Bổ sung nhóm tính năng nâng cao từ Messenger/Zalo/Instagram: hỗ trợ ảnh `.jfif`/`.bmp`/`.avif` và tách nút chọn ảnh riêng, gửi nhiều ảnh/tệp bằng kéo thả (Drag & Drop), ghi âm tin nhắn thoại (`VOICE` qua `MediaRecorder`, lưu `is_audio` + `duration_seconds`, phát kèm thanh tua `Accept-Ranges: bytes` và đổi tốc độ `1x/1.5x/2x`), ghim/bỏ ghim tin nhắn (`MSG_PIN` + thanh Ghim cố định đầu khung chat), Kho lưu trữ phiên (Ảnh/Tệp/Thoại/Link trong `SessionMediaDrawer`), tự nhận diện Link + nút Sao chép nhanh, và 5 chủ đề màu bong bóng chat (`theme.js`, giữ giao diện Light đồng nhất sau khi gỡ bỏ Dark Mode theo yêu cầu).
+- Kiểm chứng build thành công `dotnet build` (`0 Error(s)`) và `npm run build`, kiểm thử thực tế trên PostgreSQL `5439`, Backend `:5000` và Frontend `:5173`.
+
 ## [2026-12-10] - Khởi tạo & Nâng cấp hệ thống Live Chat Support
 - Thiết lập cấu trúc Database PostgreSQL ([init.sql](database/init.sql)) gồm 3 bảng `users`, `chat_sessions`, `messages` kèm index chống trùng lặp tin nhắn `client_msg_id`.
 - Xây dựng Backend ASP.NET Core 8 (`backend/`) sử dụng `System.Net.WebSockets` thuần, `ConnectionManager`, `ChatWebSocketHandler`, `HeartbeatMonitorService`, REST API JWT Auth/Sessions và tự động init/seeding dữ liệu mẫu trong `Program.cs`.

@@ -40,17 +40,43 @@ public class Message
     [Column("created_at")]
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 
+    [Column("reply_to_msg_id")]
+    public long? ReplyToMsgId { get; set; }
+
+    [Column("is_recalled")]
+    public bool IsRecalled { get; set; }
+
+    [Column("edited_at")]
+    public DateTime? EditedAt { get; set; }
+
+    [Column("attachment_id")]
+    public long? AttachmentId { get; set; }
+
+    [Column("is_pinned")]
+    public bool IsPinned { get; set; }
+
     [ForeignKey(nameof(SessionId))]
     public ChatSession? Session { get; set; }
 
     [ForeignKey(nameof(SenderId))]
     public User? Sender { get; set; }
+
+    [ForeignKey(nameof(ReplyToMsgId))]
+    public Message? ReplyToMessage { get; set; }
+
+    [ForeignKey(nameof(AttachmentId))]
+    public Attachment? Attachment { get; set; }
+
+    public ICollection<MessageReaction> Reactions { get; set; } = new List<MessageReaction>();
 }
 
 public static class MessageTypes
 {
     public const string Text = "TEXT";
     public const string System = "SYSTEM";
+    public const string Image = "IMAGE";
+    public const string File = "FILE";
+    public const string Voice = "VOICE";
 }
 
 public static class MessageStatuses

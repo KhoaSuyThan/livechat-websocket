@@ -30,6 +30,12 @@ public class ChatSession
     [Column("closed_at")]
     public DateTime? ClosedAt { get; set; }
 
+    [Column("rating")]
+    public short? Rating { get; set; }
+
+    [Column("rating_comment")]
+    public string? RatingComment { get; set; }
+
     [ForeignKey(nameof(CustomerId))]
     public User? Customer { get; set; }
 
