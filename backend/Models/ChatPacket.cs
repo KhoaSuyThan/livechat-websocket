@@ -33,5 +33,10 @@ public static class PacketTypes
     public const string Typing = "TYPING";
     public const string MsgRead = "MSG_READ";
     public const string MsgStatusUpdate = "MSG_STATUS_UPDATE";
+    public const string MsgRecall = "MSG_RECALL";
+    public const string MsgEdit = "MSG_EDIT";
+    public const string MsgReaction = "MSG_REACTION";
+    public const string MsgPin = "MSG_PIN";
+    public const string SessionRated = "SESSION_RATED";
     public const string Error = "ERROR";
 }

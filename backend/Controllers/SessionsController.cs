@@ -308,6 +308,68 @@ public class SessionsController : ControllerBase
         return Ok(dto);
     }
 
+    [HttpPost("{id:long}/rating")]
+    public async Task<ActionResult<SessionDto>> RateSession(long id, [FromBody] RateSessionRequest request)
+    {
+        var (userId, role, fullName) = GetCurrentUser();
+        if (role != UserRoles.Customer)
+        {
+            return Forbid();
+        }
+
+        var session = await _db.ChatSessions
+            .Include(s => s.Customer)
+            .Include(s => s.Agent)
+            .FirstOrDefaultAsync(s => s.Id == id);
+
+        if (session == null)
+        {
+            return NotFound();
+        }
+
+        if (session.CustomerId != userId)
+        {
+            return Forbid();
+        }
+
+        if (session.Status != SessionStatuses.Closed)
+        {
+            return BadRequest(new { message = "Chỉ có thể đánh giá sau khi phiên hỗ trợ đã đóng." });
+        }
+
+        session.Rating = request.Rating;
+        session.RatingComment = string.IsNullOrWhiteSpace(request.Comment)
+            ? null
+            : request.Comment.Trim();
+        await _db.SaveChangesAsync();
+
+        var lastMsg = await _db.Messages
+            .Where(m => m.SessionId == session.Id)
+            .OrderByDescending(m => m.Id)
+            .FirstOrDefaultAsync();
+
+        var dto = MapToSessionDto(session, lastMsg);
+
+        // Thong bao real-time cho Nhan vien khi Khach hang gui danh gia CSAT
+        var ratedPacket = new ChatPacket
+        {
+            Type = PacketTypes.SessionRated,
+            SessionId = session.Id,
+            SenderId = userId,
+            SenderName = fullName,
+            Timestamp = DateTime.UtcNow,
+            Payload = JsonSerializer.SerializeToElement(dto, JsonOptions)
+        };
+
+        await _connectionManager.SendToUserAsync(session.CustomerId, ratedPacket);
+        if (session.AgentId.HasValue)
+        {
+            await _connectionManager.SendToUserAsync(session.AgentId.Value, ratedPacket);
+        }
+
+        return Ok(dto);
+    }
+
     [HttpGet("{id:long}/messages")]
     public async Task<ActionResult<List<MessageDto>>> GetMessages(long id, [FromQuery] long afterId = 0)
     {
@@ -327,26 +389,11 @@ public class SessionsController : ControllerBase
             return Forbid();
         }
 
-        var messages = await _db.Messages
-            .Include(m => m.Sender)
+        var baseQuery = _db.Messages
             .Where(m => m.SessionId == id && m.Id > afterId)
-            .OrderBy(m => m.Id)
-            .Select(m => new MessageDto(
-                m.Id,
-                m.SessionId,
-                m.SenderId,
-                m.Sender != null ? m.Sender.FullName : "System",
-                m.Sender != null && m.Sender.Username == AutoReplyBotService.BotUsername
-                    ? "BOT"
-                    : (m.Sender != null ? m.Sender.Role : UserRoles.Customer),
-                m.ClientMsgId,
-                m.Content,
-                m.MsgType,
-                m.Status,
-                m.CreatedAt
-            ))
-            .ToListAsync();
+            .OrderBy(m => m.Id);
 
+        var messages = await ChatDtoMapper.LoadMessageDtosAsync(_db, baseQuery);
         return Ok(messages);
     }
 
@@ -361,20 +408,12 @@ public class SessionsController : ControllerBase
         s.Status,
         s.CreatedAt,
         s.ClosedAt,
-        lastMsg?.Content,
-        lastMsg?.CreatedAt
+        ChatDtoMapper.FormatLastMessagePreview(lastMsg),
+        lastMsg?.CreatedAt,
+        s.Rating,
+        s.RatingComment
     );
 
-    private static MessageDto MapToMessageDto(Message m, string senderName, string senderRole) => new(
-        m.Id,
-        m.SessionId,
-        m.SenderId,
-        senderName,
-        senderRole,
-        m.ClientMsgId,
-        m.Content,
-        m.MsgType,
-        m.Status,
-        m.CreatedAt
-    );
+    private static MessageDto MapToMessageDto(Message m, string senderName, string senderRole) =>
+        ChatDtoMapper.ToMessageDto(m, null, senderName, senderRole);
 }

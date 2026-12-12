@@ -52,6 +52,44 @@ async function request(path, options = {}) {
   return data;
 }
 
+async function uploadFile(path, file, extraFields = {}) {
+  const { token } = getAuthStorage();
+  const formData = new FormData();
+  formData.append('file', file);
+  for (const [k, v] of Object.entries(extraFields)) {
+    if (v !== null && v !== undefined) {
+      formData.append(k, String(v));
+    }
+  }
+
+  const headers = {};
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+
+  const res = await fetch(path, {
+    method: 'POST',
+    headers,
+    body: formData
+  });
+
+  const text = await res.text();
+  let data = null;
+  try {
+    data = text ? JSON.parse(text) : null;
+  } catch {
+    data = { message: text };
+  }
+
+  if (!res.ok) {
+    const err = new Error(data?.message || `Tải tệp thất bại (${res.status})`);
+    err.status = res.status;
+    throw err;
+  }
+
+  return data;
+}
+
 export const authApi = {
   login: (username, password) =>
     request('/api/auth/login', {
@@ -81,8 +119,38 @@ export const sessionsApi = {
     request(`/api/sessions/${sessionId}/close`, {
       method: 'POST'
     }),
+  rate: (sessionId, rating, comment) =>
+    request(`/api/sessions/${sessionId}/rating`, {
+      method: 'POST',
+      body: JSON.stringify({ rating, comment })
+    }),
   getMessages: (sessionId, afterId = 0) =>
     request(`/api/sessions/${sessionId}/messages?afterId=${afterId}`)
+};
+
+export const attachmentsApi = {
+  upload: (sessionId, file, extraFields = {}) =>
+    uploadFile(`/api/sessions/${sessionId}/attachments`, file, extraFields),
+  getAuthorizedUrl: (url, download = false) => {
+    if (!url) return '';
+    const { token } = getAuthStorage();
+    const sep = url.includes('?') ? '&' : '?';
+    const dlPart = download ? '&download=true' : '';
+    return token ? `${url}${sep}token=${encodeURIComponent(token)}${dlPart}` : url;
+  }
+};
+
+export const quickRepliesApi = {
+  list: () => request('/api/quick-replies'),
+  create: ({ shortcut, title, content }) =>
+    request('/api/quick-replies', {
+      method: 'POST',
+      body: JSON.stringify({ shortcut, title, content })
+    }),
+  remove: (id) =>
+    request(`/api/quick-replies/${id}`, {
+      method: 'DELETE'
+    })
 };
 
 export const monitorApi = {

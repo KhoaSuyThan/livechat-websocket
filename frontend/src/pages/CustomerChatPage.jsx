@@ -1,9 +1,14 @@
-import { useEffect, useState } from 'react';
-import { Send, PlusCircle, CheckCircle2, Clock, XCircle } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { PlusCircle, CheckCircle2, Clock, XCircle, Search, FolderOpen, UploadCloud } from 'lucide-react';
 import { sessionsApi } from '../services/api';
 import { useLiveChat } from '../hooks/useLiveChat';
 import ConnectionStatusBar from '../components/ConnectionStatusBar';
 import ChatMessageList from '../components/ChatMessageList';
+import ChatComposer from '../components/ChatComposer';
+import ChatSearchBar from '../components/ChatSearchBar';
+import SessionMediaDrawer from '../components/SessionMediaDrawer';
+import SessionRatingCard from '../components/SessionRatingCard';
+import ImageLightbox from '../components/ImageLightbox';
 import NetworkLogPanel from '../components/NetworkLogPanel';
 
 export default function CustomerChatPage({ user, token, onLogout }) {
@@ -17,16 +22,38 @@ export default function CustomerChatPage({ user, token, onLogout }) {
     simulatedOffline,
     toggleSimulateOffline,
     logs,
+    soundEnabled,
+    toggleSound,
+    chatTheme,
+    chatThemeId,
+    setChatTheme,
     setActiveSessionId,
     notifyTyping,
-    sendMessage
+    sendMessage,
+    recallMessage,
+    editMessage,
+    toggleReaction,
+    togglePin
   } = useLiveChat(user, token);
 
   const [selectedId, setSelectedId] = useState(null);
-  const [inputText, setInputText] = useState('');
   const [initialQuestion, setInitialQuestion] = useState('');
   const [creating, setCreating] = useState(false);
   const [showLogs, setShowLogs] = useState(false);
+  const [showMediaDrawer, setShowMediaDrawer] = useState(false);
+
+  const [replyingTo, setReplyingTo] = useState(null);
+  const [editingMsg, setEditingMsg] = useState(null);
+  const [previewImage, setPreviewImage] = useState(null);
+  const [jumpToMsgId, setJumpToMsgId] = useState(null);
+
+  const [showSearch, setShowSearch] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchIdx, setSearchIdx] = useState(0);
+
+  const [isDragging, setIsDragging] = useState(false);
+  const [droppedBatch, setDroppedBatch] = useState(null);
+  const dragCounterRef = useRef(0);
 
   // Tu dong chon phien dang mo hoac phien moi nhat cua khach hang
   useEffect(() => {
@@ -39,10 +66,44 @@ export default function CustomerChatPage({ user, token, onLogout }) {
 
   useEffect(() => {
     setActiveSessionId(selectedId);
+    setReplyingTo(null);
+    setEditingMsg(null);
+    setShowSearch(false);
+    setSearchQuery('');
+    setSearchIdx(0);
+    setJumpToMsgId(null);
   }, [selectedId, setActiveSessionId]);
 
   const activeSession = sessions.find((s) => s.id === selectedId) || null;
   const hasOpenSession = sessions.some((s) => s.status !== 'CLOSED');
+  const activeMessages = useMemo(
+    () => (activeSession ? messagesBySession[activeSession.id] || [] : []),
+    [activeSession, messagesBySession]
+  );
+
+  const matchedMsgIds = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return [];
+    return activeMessages
+      .filter((m) => m.id && !m.isRecalled && m.msgType !== 'SYSTEM' && m.content?.toLowerCase().includes(q))
+      .map((m) => m.id);
+  }, [activeMessages, searchQuery]);
+
+  useEffect(() => {
+    setSearchIdx(matchedMsgIds.length > 0 ? matchedMsgIds.length - 1 : 0);
+  }, [matchedMsgIds.length, searchQuery]);
+
+  const activeMatchMsgId = matchedMsgIds.length > 0 ? matchedMsgIds[searchIdx] : null;
+
+  const handleSearchPrev = useCallback(() => {
+    if (matchedMsgIds.length === 0) return;
+    setSearchIdx((i) => (i - 1 + matchedMsgIds.length) % matchedMsgIds.length);
+  }, [matchedMsgIds.length]);
+
+  const handleSearchNext = useCallback(() => {
+    if (matchedMsgIds.length === 0) return;
+    setSearchIdx((i) => (i + 1) % matchedMsgIds.length);
+  }, [matchedMsgIds.length]);
 
   const handleCreateSession = async (e) => {
     e.preventDefault();
@@ -60,17 +121,46 @@ export default function CustomerChatPage({ user, token, onLogout }) {
     }
   };
 
-  const handleSend = (e) => {
-    e.preventDefault();
-    if (!activeSession || activeSession.status === 'CLOSED' || !inputText.trim()) return;
-    sendMessage(activeSession.id, inputText);
-    setInputText('');
-  };
-
   const handleCloseSession = async () => {
     if (!activeSession || activeSession.status === 'CLOSED') return;
     const closed = await sessionsApi.close(activeSession.id);
     setSessions((prev) => prev.map((s) => (s.id === closed.id ? closed : s)));
+  };
+
+  const handleDragEnter = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!activeSession || activeSession.status === 'CLOSED') return;
+    dragCounterRef.current += 1;
+    if (e.dataTransfer?.types?.includes('Files')) {
+      setIsDragging(true);
+    }
+  };
+
+  const handleDragOver = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+  };
+
+  const handleDragLeave = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    dragCounterRef.current = Math.max(0, dragCounterRef.current - 1);
+    if (dragCounterRef.current === 0) {
+      setIsDragging(false);
+    }
+  };
+
+  const handleDrop = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    dragCounterRef.current = 0;
+    setIsDragging(false);
+    if (!activeSession || activeSession.status === 'CLOSED') return;
+    const files = e.dataTransfer?.files;
+    if (files && files.length > 0) {
+      setDroppedBatch({ id: Date.now(), files: Array.from(files) });
+    }
   };
 
   const renderStatusBadge = (s) => {
@@ -103,6 +193,10 @@ export default function CustomerChatPage({ user, token, onLogout }) {
         wsMeta={wsMeta}
         simulatedOffline={simulatedOffline}
         onToggleSimulateOffline={toggleSimulateOffline}
+        soundEnabled={soundEnabled}
+        onToggleSound={toggleSound}
+        chatThemeId={chatThemeId}
+        onChangeTheme={setChatTheme}
         showLogs={showLogs}
         onToggleLogs={() => setShowLogs((v) => !v)}
         onLogout={onLogout}
@@ -148,11 +242,15 @@ export default function CustomerChatPage({ user, token, onLogout }) {
                 type="button"
                 onClick={() => setSelectedId(s.id)}
                 className={`w-full text-left p-3 transition hover:bg-slate-50 ${
-                  selectedId === s.id ? 'bg-indigo-50/70 border-l-4 border-indigo-600' : ''
+                  selectedId === s.id
+                    ? 'bg-indigo-50/70 border-l-4 border-indigo-600'
+                    : ''
                 }`}
               >
                 <div className="flex items-center justify-between gap-2 mb-1">
-                  <span className="text-xs font-semibold text-slate-800">Phiên #{s.id}</span>
+                  <span className="text-xs font-semibold text-slate-800">
+                    Phiên #{s.id}
+                  </span>
                   {renderStatusBadge(s)}
                 </div>
                 <div className="text-xs text-slate-600 truncate">
@@ -166,8 +264,23 @@ export default function CustomerChatPage({ user, token, onLogout }) {
           </div>
         </aside>
 
-        {/* Khung chat chinh */}
-        <main className="flex-1 flex flex-col min-w-0 bg-white">
+        {/* Khung chat chinh (ho tro keo tha anh/tep) */}
+        <main
+          onDragEnter={handleDragEnter}
+          onDragOver={handleDragOver}
+          onDragLeave={handleDragLeave}
+          onDrop={handleDrop}
+          className="relative flex-1 flex flex-col min-w-0 bg-white"
+        >
+          {isDragging && (
+            <div className="absolute inset-0 z-40 bg-indigo-600/15 backdrop-blur-[1px] border-2 border-dashed border-indigo-500 flex flex-col items-center justify-center pointer-events-none">
+              <div className="px-6 py-4 rounded-2xl bg-white shadow-xl flex flex-col items-center gap-2 text-indigo-700">
+                <UploadCloud className="w-8 h-8" />
+                <span className="text-sm font-semibold">Thả ảnh hoặc tệp vào đây để gửi</span>
+              </div>
+            </div>
+          )}
+
           {!activeSession ? (
             <div className="flex-1 flex flex-col items-center justify-center text-slate-500 p-6 text-center">
               <p className="text-sm font-medium mb-1">Chào mừng {user.fullName}!</p>
@@ -202,26 +315,103 @@ export default function CustomerChatPage({ user, token, onLogout }) {
                   </div>
                 </div>
 
-                {activeSession.status !== 'CLOSED' && (
+                <div className="flex items-center gap-2">
                   <button
                     type="button"
-                    onClick={handleCloseSession}
-                    className="px-3 py-1.5 rounded-lg border border-slate-300 hover:bg-slate-100 text-xs font-medium text-slate-700"
+                    onClick={() => setShowMediaDrawer((v) => !v)}
+                    className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border text-xs transition ${
+                      showMediaDrawer
+                        ? 'bg-indigo-50 border-indigo-300 text-indigo-700'
+                        : 'border-slate-200 text-slate-600 hover:bg-slate-100'
+                    }`}
+                    title="Kho Ảnh / Tệp / Ghi âm / Link"
                   >
-                    Kết thúc phiên
+                    <FolderOpen className="w-4 h-4" />
+                    <span className="hidden sm:inline">Kho lưu trữ</span>
                   </button>
-                )}
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowSearch((v) => !v);
+                      setSearchQuery('');
+                    }}
+                    className={`p-1.5 rounded-lg border text-xs transition ${
+                      showSearch
+                        ? 'bg-indigo-50 border-indigo-300 text-indigo-700'
+                        : 'border-slate-200 text-slate-600 hover:bg-slate-100'
+                    }`}
+                    title="Tìm kiếm tin nhắn trong phiên"
+                  >
+                    <Search className="w-4 h-4" />
+                  </button>
+
+                  {activeSession.status !== 'CLOSED' && (
+                    <button
+                      type="button"
+                      onClick={handleCloseSession}
+                      className="px-3 py-1.5 rounded-lg border border-slate-300 hover:bg-slate-100 text-xs font-medium text-slate-700"
+                    >
+                      Kết thúc phiên
+                    </button>
+                  )}
+                </div>
               </div>
 
+              {showSearch && (
+                <ChatSearchBar
+                  query={searchQuery}
+                  onChangeQuery={setSearchQuery}
+                  matchCount={matchedMsgIds.length}
+                  activeIndex={searchIdx}
+                  onPrev={handleSearchPrev}
+                  onNext={handleSearchNext}
+                  onClose={() => {
+                    setShowSearch(false);
+                    setSearchQuery('');
+                  }}
+                />
+              )}
+
               <ChatMessageList
-                messages={messagesBySession[activeSession.id] || []}
+                messages={activeMessages}
                 currentUserId={user.id}
                 typingUserName={typingBySession[activeSession.id]}
+                theme={chatTheme}
+                sessionClosed={activeSession.status === 'CLOSED'}
+                searchQuery={showSearch ? searchQuery : ''}
+                activeMatchMsgId={activeMatchMsgId}
+                jumpToMsgId={jumpToMsgId}
+                onClearJump={() => setJumpToMsgId(null)}
+                onReply={(msg) => {
+                  setEditingMsg(null);
+                  setReplyingTo(msg);
+                }}
+                onEdit={(msg) => {
+                  setReplyingTo(null);
+                  setEditingMsg(msg);
+                }}
+                onRecall={(msgId) => recallMessage(activeSession.id, msgId)}
+                onToggleReaction={(msgId, emoji) => toggleReaction(activeSession.id, msgId, emoji)}
+                onTogglePin={(msgId, isPinned) => togglePin(activeSession.id, msgId, isPinned)}
+                onPreviewImage={setPreviewImage}
               />
+
+              {activeSession.status === 'CLOSED' && (
+                <SessionRatingCard
+                  session={activeSession}
+                  isCustomer
+                  onRated={(updated) =>
+                    setSessions((prev) => prev.map((s) => (s.id === updated.id ? updated : s)))
+                  }
+                />
+              )}
 
               {activeSession.status === 'WAITING' && (
                 <div className="px-3 py-2 bg-violet-50/70 border-t border-violet-100 flex flex-wrap items-center gap-2">
-                  <span className="text-[11px] font-medium text-violet-700">Gợi ý nhanh (Auto-Bot):</span>
+                  <span className="text-[11px] font-medium text-violet-700">
+                    Gợi ý nhanh (Auto-Bot):
+                  </span>
                   {[
                     { label: '1. Giờ làm việc', text: '1' },
                     { label: '2. Báo lỗi kỹ thuật', text: '2' },
@@ -239,41 +429,46 @@ export default function CustomerChatPage({ user, token, onLogout }) {
                 </div>
               )}
 
-              <form onSubmit={handleSend} className="p-3 border-t border-slate-200 bg-white flex gap-2">
-                <input
-                  type="text"
-                  disabled={activeSession.status === 'CLOSED'}
-                  value={inputText}
-                  onChange={(e) => {
-                    setInputText(e.target.value);
-                    if (activeSession.status === 'ACTIVE') {
-                      notifyTyping(activeSession.id);
-                    }
-                  }}
-                  placeholder={
-                    activeSession.status === 'CLOSED'
-                      ? 'Phiên hỗ trợ đã kết thúc'
-                      : simulatedOffline || wsStatus !== 'CONNECTED'
-                      ? 'Đang mất kết nối — tin nhắn sẽ lưu vào Outbox và tự gửi khi kết nối lại...'
-                      : 'Nhập tin nhắn cần hỗ trợ...'
-                  }
-                  className="flex-1 px-3.5 py-2 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 disabled:bg-slate-100"
-                />
-                <button
-                  type="submit"
-                  disabled={activeSession.status === 'CLOSED' || !inputText.trim()}
-                  className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium inline-flex items-center gap-1.5 disabled:opacity-50"
-                >
-                  <Send className="w-4 h-4" />
-                  <span>Gửi</span>
-                </button>
-              </form>
+              <ChatComposer
+                session={activeSession}
+                userRole={user.role}
+                disabled={activeSession.status === 'CLOSED'}
+                theme={chatTheme}
+                placeholder={
+                  activeSession.status === 'CLOSED'
+                    ? 'Phiên hỗ trợ đã kết thúc'
+                    : simulatedOffline || wsStatus !== 'CONNECTED'
+                    ? 'Đang mất kết nối — tin nhắn sẽ lưu vào Outbox và tự gửi khi kết nối lại...'
+                    : 'Nhập tin nhắn, kéo thả/dán ảnh (Ctrl+V) hoặc ghi âm...'
+                }
+                replyingTo={replyingTo}
+                editingMsg={editingMsg}
+                droppedBatch={droppedBatch}
+                onClearDroppedBatch={() => setDroppedBatch(null)}
+                onCancelReply={() => setReplyingTo(null)}
+                onCancelEdit={() => setEditingMsg(null)}
+                onSaveEdit={editMessage}
+                onSendMessage={sendMessage}
+                onNotifyTyping={notifyTyping}
+              />
             </>
           )}
         </main>
 
+        {showMediaDrawer && activeSession && (
+          <SessionMediaDrawer
+            isOpen={showMediaDrawer}
+            onClose={() => setShowMediaDrawer(false)}
+            messages={activeMessages}
+            onPreviewImage={setPreviewImage}
+            onJumpToMessage={(msgId) => setJumpToMsgId(msgId)}
+          />
+        )}
+
         {showLogs && <NetworkLogPanel logs={logs} />}
       </div>
+
+      <ImageLightbox image={previewImage} onClose={() => setPreviewImage(null)} />
     </div>
   );
 }

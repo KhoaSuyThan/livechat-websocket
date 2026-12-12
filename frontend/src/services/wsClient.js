@@ -255,15 +255,24 @@ export class LiveChatWsClient {
   }
 
   /**
-   * Gui tin nhan chat: luon luu tam vao Outbox de dam bao khong mat tin khi mang chap chon.
-   * Neu dang online thi gui ngay qua WebSocket; neu offline thi cho SYNC_RESPONSE xong se tu day len.
+   * Gui tin nhan chat (TEXT / IMAGE / FILE, kem Reply neu co):
+   * Luon luu tam vao Outbox de dam bao khong mat tin khi mang chap chon.
    */
-  sendChatMessage(sessionId, content) {
+  sendChatMessage(sessionId, content, options = {}) {
     const clientMsgId = generateClientId();
+    const msgType = options.msgType || 'TEXT';
+    const replyToMsgId = options.replyToMsgId || null;
+    const attachmentId = options.attachmentId || null;
+
     const outboxItem = {
       sessionId,
       clientMsgId,
       content,
+      msgType,
+      replyToMsgId,
+      attachmentId,
+      replyTo: options.replyTo || null,
+      attachment: options.attachment || null,
       createdAt: new Date().toISOString()
     };
 
@@ -279,7 +288,12 @@ export class LiveChatWsClient {
         senderName: this.user.fullName,
         clientMsgId,
         timestamp: outboxItem.createdAt,
-        payload: { content }
+        payload: {
+          content,
+          msgType,
+          replyToMsgId,
+          attachmentId
+        }
       });
     } else {
       this.pushLog('OUT', 'OUTBOX_QUEUED', `Lưu tạm tin nhắn vào Outbox (${clientMsgId.slice(0, 8)})`);
@@ -294,10 +308,59 @@ export class LiveChatWsClient {
       senderRole: this.user.role,
       clientMsgId,
       content,
-      msgType: 'TEXT',
+      msgType,
       status: 'PENDING',
-      createdAt: outboxItem.createdAt
+      createdAt: outboxItem.createdAt,
+      replyTo: options.replyTo || null,
+      isRecalled: false,
+      editedAt: null,
+      attachment: options.attachment || null,
+      reactions: []
     };
+  }
+
+  sendRecallMessage(sessionId, messageId) {
+    if (!sessionId || !messageId) return false;
+    return this.sendRawPacket({
+      type: 'MSG_RECALL',
+      sessionId,
+      senderId: this.user.id,
+      timestamp: new Date().toISOString(),
+      payload: { messageId }
+    });
+  }
+
+  sendEditMessage(sessionId, messageId, content) {
+    if (!sessionId || !messageId || !content?.trim()) return false;
+    return this.sendRawPacket({
+      type: 'MSG_EDIT',
+      sessionId,
+      senderId: this.user.id,
+      timestamp: new Date().toISOString(),
+      payload: { messageId, content: content.trim() }
+    });
+  }
+
+  sendToggleReaction(sessionId, messageId, emoji) {
+    if (!sessionId || !messageId || !emoji) return false;
+    return this.sendRawPacket({
+      type: 'MSG_REACTION',
+      sessionId,
+      senderId: this.user.id,
+      timestamp: new Date().toISOString(),
+      payload: { messageId, emoji }
+    });
+  }
+
+  sendTogglePin(sessionId, messageId, isPinned) {
+    if (!sessionId || !messageId) return false;
+    return this.sendRawPacket({
+      type: 'MSG_PIN',
+      sessionId,
+      senderId: this.user.id,
+      timestamp: new Date().toISOString(),
+      payload: typeof isPinned === 'boolean' ? { messageId, isPinned } : { messageId }
+    });
   }
 
   sendTyping(sessionId, isTyping) {
@@ -337,7 +400,12 @@ export class LiveChatWsClient {
         senderName: this.user.fullName,
         clientMsgId: item.clientMsgId,
         timestamp: item.createdAt,
-        payload: { content: item.content }
+        payload: {
+          content: item.content,
+          msgType: item.msgType || 'TEXT',
+          replyToMsgId: item.replyToMsgId || null,
+          attachmentId: item.attachmentId || null
+        }
       });
     }
   }

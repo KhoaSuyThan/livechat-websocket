@@ -16,6 +16,11 @@ namespace LiveChat.Api.Services;
 /// </summary>
 public class ChatWebSocketHandler
 {
+    private static readonly HashSet<string> AllowedReactions = new(StringComparer.Ordinal)
+    {
+        "👍", "❤️", "😂", "😮", "😢", "😡"
+    };
+
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
@@ -194,6 +199,22 @@ public class ChatWebSocketHandler
                 await HandleMsgReadAsync(conn, packet);
                 break;
 
+            case PacketTypes.MsgRecall:
+                await HandleMsgRecallAsync(conn, packet);
+                break;
+
+            case PacketTypes.MsgEdit:
+                await HandleMsgEditAsync(conn, packet);
+                break;
+
+            case PacketTypes.MsgReaction:
+                await HandleMsgReactionAsync(conn, packet);
+                break;
+
+            case PacketTypes.MsgPin:
+                await HandleMsgPinAsync(conn, packet);
+                break;
+
             case PacketTypes.SyncRequest:
                 await HandleSyncRequestAsync(conn, packet);
                 break;
@@ -213,18 +234,25 @@ public class ChatWebSocketHandler
         }
 
         string? content = null;
-        if (packet.Payload.Value.TryGetProperty("content", out var contentProp))
+        if (packet.Payload.Value.TryGetProperty("content", out var contentProp) &&
+            contentProp.ValueKind == JsonValueKind.String)
         {
             content = contentProp.GetString();
         }
 
-        if (string.IsNullOrWhiteSpace(content))
+        var msgType = MessageTypes.Text;
+        if (packet.Payload.Value.TryGetProperty("msgType", out var typeProp) &&
+            typeProp.ValueKind == JsonValueKind.String)
         {
-            await SendErrorAsync(conn, "Message content cannot be empty");
-            return;
+            var rawType = typeProp.GetString()?.Trim().ToUpperInvariant();
+            if (rawType is MessageTypes.Text or MessageTypes.Image or MessageTypes.File or MessageTypes.Voice)
+            {
+                msgType = rawType;
+            }
         }
 
-        content = content.Trim();
+        long? replyToMsgId = TryGetInt64Prop(packet.Payload.Value, "replyToMsgId");
+        long? attachmentId = TryGetInt64Prop(packet.Payload.Value, "attachmentId");
 
         using var scope = _scopeFactory.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
@@ -251,6 +279,58 @@ public class ChatWebSocketHandler
             return;
         }
 
+        Attachment? attachment = null;
+
+        if (msgType is MessageTypes.Image or MessageTypes.File or MessageTypes.Voice)
+        {
+            if (!attachmentId.HasValue)
+            {
+                await SendErrorAsync(conn, "Missing attachmentId");
+                return;
+            }
+
+            attachment = await db.Attachments.FirstOrDefaultAsync(a =>
+                a.Id == attachmentId.Value &&
+                a.SessionId == session.Id &&
+                a.UploaderId == conn.UserId);
+
+            if (attachment == null)
+            {
+                await SendErrorAsync(conn, "Attachment not found or access denied");
+                return;
+            }
+
+            if (attachment.IsImage) msgType = MessageTypes.Image;
+            else if (attachment.IsAudio) msgType = MessageTypes.Voice;
+            else msgType = MessageTypes.File;
+
+            content = string.IsNullOrWhiteSpace(content)
+                ? (msgType == MessageTypes.Voice ? "Tin nhắn thoại" : attachment.FileName)
+                : content.Trim();
+        }
+        else
+        {
+            if (string.IsNullOrWhiteSpace(content))
+            {
+                await SendErrorAsync(conn, "Message content cannot be empty");
+                return;
+            }
+            content = content.Trim();
+        }
+
+        Message? replyTarget = null;
+        if (replyToMsgId.HasValue)
+        {
+            replyTarget = await db.Messages
+                .Include(m => m.Sender)
+                .FirstOrDefaultAsync(m => m.Id == replyToMsgId.Value && m.SessionId == session.Id);
+
+            if (replyTarget == null)
+            {
+                replyToMsgId = null;
+            }
+        }
+
         var recipientId = session.CustomerId == conn.UserId ? session.AgentId : session.CustomerId;
         var recipientOnline = recipientId.HasValue && _connectionManager.IsUserOnline(recipientId.Value);
 
@@ -259,10 +339,15 @@ public class ChatWebSocketHandler
         // Chong trung lap tin nhan (Idempotency) neu client gui lai tu Outbox luc mang chap chon
         if (!string.IsNullOrWhiteSpace(packet.ClientMsgId))
         {
-            message = await db.Messages.FirstOrDefaultAsync(m =>
-                m.SessionId == session.Id &&
-                m.SenderId == conn.UserId &&
-                m.ClientMsgId == packet.ClientMsgId);
+            message = await db.Messages
+                .Include(m => m.Sender)
+                .Include(m => m.ReplyToMessage)
+                    .ThenInclude(r => r!.Sender)
+                .Include(m => m.Attachment)
+                .FirstOrDefaultAsync(m =>
+                    m.SessionId == session.Id &&
+                    m.SenderId == conn.UserId &&
+                    m.ClientMsgId == packet.ClientMsgId);
         }
 
         var isNewMessage = false;
@@ -274,12 +359,17 @@ public class ChatWebSocketHandler
                 SenderId = conn.UserId,
                 ClientMsgId = packet.ClientMsgId,
                 Content = content,
-                MsgType = MessageTypes.Text,
+                MsgType = msgType,
                 Status = recipientOnline ? MessageStatuses.Delivered : MessageStatuses.Sent,
-                CreatedAt = DateTime.UtcNow
+                CreatedAt = DateTime.UtcNow,
+                ReplyToMsgId = replyToMsgId,
+                AttachmentId = attachment?.Id
             };
             db.Messages.Add(message);
             await db.SaveChangesAsync();
+
+            message.ReplyToMessage = replyTarget;
+            message.Attachment = attachment;
             isNewMessage = true;
         }
 
@@ -301,18 +391,7 @@ public class ChatWebSocketHandler
             return;
         }
 
-        var msgDto = new MessageDto(
-            message.Id,
-            message.SessionId,
-            message.SenderId,
-            conn.FullName,
-            conn.Role,
-            message.ClientMsgId,
-            message.Content,
-            message.MsgType,
-            message.Status,
-            message.CreatedAt
-        );
+        var msgDto = ChatDtoMapper.ToMessageDto(message, null, conn.FullName, conn.Role);
 
         var outbound = new ChatPacket
         {
@@ -332,8 +411,8 @@ public class ChatWebSocketHandler
             await _connectionManager.SendToUserAsync(session.AgentId.Value, outbound);
         }
 
-        // Neu phien dang WAITING (chua co nhan vien nhan) va Khach hang gui tin -> Auto-Reply Bot tra loi ngay
-        if (session.Status == SessionStatuses.Waiting && conn.Role == UserRoles.Customer)
+        // Neu phien dang WAITING (chua co nhan vien nhan) va Khach hang gui tin TEXT -> Auto-Reply Bot tra loi ngay
+        if (session.Status == SessionStatuses.Waiting && conn.Role == UserRoles.Customer && msgType == MessageTypes.Text)
         {
             var botUser = await db.Users.FirstOrDefaultAsync(u => u.Username == AutoReplyBotService.BotUsername);
             if (botUser != null)
@@ -351,18 +430,7 @@ public class ChatWebSocketHandler
                 db.Messages.Add(botMsg);
                 await db.SaveChangesAsync();
 
-                var botDto = new MessageDto(
-                    botMsg.Id,
-                    botMsg.SessionId,
-                    botMsg.SenderId,
-                    botUser.FullName,
-                    "BOT",
-                    null,
-                    botMsg.Content,
-                    botMsg.MsgType,
-                    botMsg.Status,
-                    botMsg.CreatedAt
-                );
+                var botDto = ChatDtoMapper.ToMessageDto(botMsg, null, botUser.FullName, "BOT");
 
                 var botOutbound = new ChatPacket
                 {
@@ -501,6 +569,250 @@ public class ChatWebSocketHandler
     }
 
     /// <summary>
+    /// Thu hoi tin nhan cua chinh nguoi gui trong phien chua dong va dong bo real-time 2 phia
+    /// </summary>
+    private async Task HandleMsgRecallAsync(WebSocketConnection conn, ChatPacket packet)
+    {
+        if (!packet.SessionId.HasValue || packet.Payload == null) return;
+        var messageId = TryGetInt64Prop(packet.Payload.Value, "messageId");
+        if (!messageId.HasValue) return;
+
+        using var scope = _scopeFactory.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+
+        var session = await db.ChatSessions.AsNoTracking().FirstOrDefaultAsync(s => s.Id == packet.SessionId.Value);
+        if (session == null || session.Status == SessionStatuses.Closed)
+        {
+            await SendErrorAsync(conn, "Không thể thu hồi tin nhắn ở phiên đã đóng.");
+            return;
+        }
+
+        var message = await db.Messages.FirstOrDefaultAsync(m =>
+            m.Id == messageId.Value && m.SessionId == session.Id);
+
+        if (message == null || message.SenderId != conn.UserId || message.MsgType == MessageTypes.System)
+        {
+            await SendErrorAsync(conn, "Bạn không có quyền thu hồi tin nhắn này.");
+            return;
+        }
+
+        if (message.IsRecalled) return;
+
+        message.IsRecalled = true;
+        message.IsPinned = false;
+        message.Content = string.Empty;
+        message.AttachmentId = null;
+        await db.SaveChangesAsync();
+
+        await BroadcastToSessionParticipantsAsync(session, new ChatPacket
+        {
+            Type = PacketTypes.MsgRecall,
+            SessionId = session.Id,
+            SenderId = conn.UserId,
+            Timestamp = DateTime.UtcNow,
+            Payload = JsonSerializer.SerializeToElement(new
+            {
+                sessionId = session.Id,
+                messageId = message.Id,
+                isRecalled = true
+            }, JsonOptions)
+        });
+    }
+
+    /// <summary>
+    /// Chinh sua tin nhan TEXT cua chinh nguoi gui trong vong 15 phut ke tu luc gui
+    /// </summary>
+    private async Task HandleMsgEditAsync(WebSocketConnection conn, ChatPacket packet)
+    {
+        if (!packet.SessionId.HasValue || packet.Payload == null) return;
+        var messageId = TryGetInt64Prop(packet.Payload.Value, "messageId");
+        if (!messageId.HasValue) return;
+
+        string? newContent = null;
+        if (packet.Payload.Value.TryGetProperty("content", out var contentProp) &&
+            contentProp.ValueKind == JsonValueKind.String)
+        {
+            newContent = contentProp.GetString();
+        }
+
+        if (string.IsNullOrWhiteSpace(newContent))
+        {
+            await SendErrorAsync(conn, "Nội dung chỉnh sửa không được để trống.");
+            return;
+        }
+
+        using var scope = _scopeFactory.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+
+        var session = await db.ChatSessions.AsNoTracking().FirstOrDefaultAsync(s => s.Id == packet.SessionId.Value);
+        if (session == null || session.Status == SessionStatuses.Closed)
+        {
+            await SendErrorAsync(conn, "Không thể chỉnh sửa tin nhắn ở phiên đã đóng.");
+            return;
+        }
+
+        var message = await db.Messages.FirstOrDefaultAsync(m =>
+            m.Id == messageId.Value && m.SessionId == session.Id);
+
+        if (message == null || message.SenderId != conn.UserId || message.MsgType != MessageTypes.Text || message.IsRecalled)
+        {
+            await SendErrorAsync(conn, "Không thể chỉnh sửa tin nhắn này.");
+            return;
+        }
+
+        if ((DateTime.UtcNow - message.CreatedAt).TotalMinutes > 15)
+        {
+            await SendErrorAsync(conn, "Chỉ có thể chỉnh sửa tin nhắn trong vòng 15 phút.");
+            return;
+        }
+
+        message.Content = newContent.Trim();
+        message.EditedAt = DateTime.UtcNow;
+        await db.SaveChangesAsync();
+
+        await BroadcastToSessionParticipantsAsync(session, new ChatPacket
+        {
+            Type = PacketTypes.MsgEdit,
+            SessionId = session.Id,
+            SenderId = conn.UserId,
+            Timestamp = DateTime.UtcNow,
+            Payload = JsonSerializer.SerializeToElement(new
+            {
+                sessionId = session.Id,
+                messageId = message.Id,
+                content = message.Content,
+                editedAt = message.EditedAt
+            }, JsonOptions)
+        });
+    }
+
+    /// <summary>
+    /// Tha/doi/go cam xuc (Reaction) tren mot tin nhan trong phien
+    /// </summary>
+    private async Task HandleMsgReactionAsync(WebSocketConnection conn, ChatPacket packet)
+    {
+        if (!packet.SessionId.HasValue || packet.Payload == null) return;
+        var messageId = TryGetInt64Prop(packet.Payload.Value, "messageId");
+        if (!messageId.HasValue) return;
+
+        string? emoji = null;
+        if (packet.Payload.Value.TryGetProperty("emoji", out var emojiProp) &&
+            emojiProp.ValueKind == JsonValueKind.String)
+        {
+            emoji = emojiProp.GetString()?.Trim();
+        }
+
+        if (string.IsNullOrEmpty(emoji) || !AllowedReactions.Contains(emoji))
+        {
+            await SendErrorAsync(conn, "Biểu tượng cảm xúc không hợp lệ.");
+            return;
+        }
+
+        using var scope = _scopeFactory.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+
+        var session = await db.ChatSessions.AsNoTracking().FirstOrDefaultAsync(s => s.Id == packet.SessionId.Value);
+        if (session == null || session.Status == SessionStatuses.Closed) return;
+        if (session.CustomerId != conn.UserId && session.AgentId != conn.UserId) return;
+
+        var message = await db.Messages.AsNoTracking()
+            .FirstOrDefaultAsync(m => m.Id == messageId.Value && m.SessionId == session.Id && !m.IsRecalled);
+        if (message == null || message.MsgType == MessageTypes.System) return;
+
+        var existing = await db.MessageReactions
+            .FirstOrDefaultAsync(r => r.MessageId == message.Id && r.UserId == conn.UserId);
+
+        if (existing != null)
+        {
+            if (existing.Emoji == emoji)
+            {
+                db.MessageReactions.Remove(existing);
+            }
+            else
+            {
+                existing.Emoji = emoji;
+                existing.CreatedAt = DateTime.UtcNow;
+            }
+        }
+        else
+        {
+            db.MessageReactions.Add(new MessageReaction
+            {
+                MessageId = message.Id,
+                UserId = conn.UserId,
+                Emoji = emoji,
+                CreatedAt = DateTime.UtcNow
+            });
+        }
+
+        await db.SaveChangesAsync();
+
+        var lookup = await ChatDtoMapper.LoadReactionLookupAsync(db, new List<long> { message.Id });
+        var reactions = lookup.TryGetValue(message.Id, out var list) ? list : new List<ReactionDto>();
+
+        await BroadcastToSessionParticipantsAsync(session, new ChatPacket
+        {
+            Type = PacketTypes.MsgReaction,
+            SessionId = session.Id,
+            SenderId = conn.UserId,
+            Timestamp = DateTime.UtcNow,
+            Payload = JsonSerializer.SerializeToElement(new
+            {
+                sessionId = session.Id,
+                messageId = message.Id,
+                reactions
+            }, JsonOptions)
+        });
+    }
+
+    /// <summary>
+    /// Ghim hoac bo ghim mot tin nhan quan trong trong phien (dong bo real-time 2 phia)
+    /// </summary>
+    private async Task HandleMsgPinAsync(WebSocketConnection conn, ChatPacket packet)
+    {
+        if (!packet.SessionId.HasValue || packet.Payload == null) return;
+        var messageId = TryGetInt64Prop(packet.Payload.Value, "messageId");
+        if (!messageId.HasValue) return;
+
+        using var scope = _scopeFactory.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+
+        var session = await db.ChatSessions.AsNoTracking().FirstOrDefaultAsync(s => s.Id == packet.SessionId.Value);
+        if (session == null || session.Status == SessionStatuses.Closed) return;
+        if (session.CustomerId != conn.UserId && session.AgentId != conn.UserId) return;
+
+        var message = await db.Messages.FirstOrDefaultAsync(m =>
+            m.Id == messageId.Value && m.SessionId == session.Id && !m.IsRecalled && m.MsgType != MessageTypes.System);
+        if (message == null) return;
+
+        if (packet.Payload.Value.TryGetProperty("isPinned", out var pinProp) &&
+            (pinProp.ValueKind == JsonValueKind.True || pinProp.ValueKind == JsonValueKind.False))
+        {
+            message.IsPinned = pinProp.GetBoolean();
+        }
+        else
+        {
+            message.IsPinned = !message.IsPinned;
+        }
+
+        await db.SaveChangesAsync();
+
+        await BroadcastToSessionParticipantsAsync(session, new ChatPacket
+        {
+            Type = PacketTypes.MsgPin,
+            SessionId = session.Id,
+            SenderId = conn.UserId,
+            Timestamp = DateTime.UtcNow,
+            Payload = JsonSerializer.SerializeToElement(new
+            {
+                sessionId = session.Id,
+                messageId = message.Id,
+                isPinned = message.IsPinned
+            }, JsonOptions)
+        });
+    }
+
+    /// <summary>
     /// Dong bo tin nhan bi lo (id > lastServerMsgId) va trang thai cac phien khi Client ket noi lai
     /// </summary>
     private async Task HandleSyncRequestAsync(WebSocketConnection conn, ChatPacket packet)
@@ -577,25 +889,11 @@ public class ChatWebSocketHandler
             }
         }
 
-        var missedMessages = await db.Messages
-            .Include(m => m.Sender)
+        var missedQuery = db.Messages
             .Where(m => activeSessionIds.Contains(m.SessionId) && m.Id > lastServerMsgId)
-            .OrderBy(m => m.Id)
-            .Select(m => new MessageDto(
-                m.Id,
-                m.SessionId,
-                m.SenderId,
-                m.Sender != null ? m.Sender.FullName : "System",
-                m.Sender != null && m.Sender.Username == AutoReplyBotService.BotUsername
-                    ? "BOT"
-                    : (m.Sender != null ? m.Sender.Role : UserRoles.Customer),
-                m.ClientMsgId,
-                m.Content,
-                m.MsgType,
-                m.Status,
-                m.CreatedAt
-            ))
-            .ToListAsync();
+            .OrderBy(m => m.Id);
+
+        var missedMessages = await ChatDtoMapper.LoadMessageDtosAsync(db, missedQuery);
 
         var sessionDtos = new List<SessionDto>();
         foreach (var s in sessions)
@@ -616,8 +914,10 @@ public class ChatWebSocketHandler
                 s.Status,
                 s.CreatedAt,
                 s.ClosedAt,
-                lastMsg?.Content,
-                lastMsg?.CreatedAt
+                ChatDtoMapper.FormatLastMessagePreview(lastMsg),
+                lastMsg?.CreatedAt,
+                s.Rating,
+                s.RatingComment
             ));
         }
 
@@ -694,6 +994,26 @@ public class ChatWebSocketHandler
                 }, JsonOptions)
             });
         }
+    }
+
+    private async Task BroadcastToSessionParticipantsAsync(ChatSession session, ChatPacket packet)
+    {
+        await _connectionManager.SendToUserAsync(session.CustomerId, packet);
+        if (session.AgentId.HasValue && session.AgentId.Value != session.CustomerId)
+        {
+            await _connectionManager.SendToUserAsync(session.AgentId.Value, packet);
+        }
+    }
+
+    private static long? TryGetInt64Prop(JsonElement obj, string propName)
+    {
+        if (obj.TryGetProperty(propName, out var prop) &&
+            prop.ValueKind == JsonValueKind.Number &&
+            prop.TryGetInt64(out var val))
+        {
+            return val;
+        }
+        return null;
     }
 
     private async Task SendErrorAsync(WebSocketConnection conn, string message)

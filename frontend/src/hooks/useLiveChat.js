@@ -1,11 +1,27 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { sessionsApi } from '../services/api';
 import { LiveChatWsClient } from '../services/wsClient';
+import { getSoundEnabled, playNotificationSound, setSoundEnabled } from '../utils/sound';
+import {
+  CHAT_THEMES,
+  clearLegacyDarkMode,
+  getStoredThemeId,
+  setStoredThemeId
+} from '../utils/theme';
 
 const STATUS_RANK = { PENDING: 0, SENT: 1, DELIVERED: 2, READ: 3 };
 
 function pickHigherStatus(a, b) {
   return (STATUS_RANK[b] || 0) > (STATUS_RANK[a] || 0) ? b : a;
+}
+
+function formatPreviewText(msg) {
+  if (!msg) return '';
+  if (msg.isRecalled) return 'Tin nhắn đã được thu hồi';
+  if (msg.msgType === 'IMAGE') return msg.content ? `[Hình ảnh] ${msg.content}` : '[Hình ảnh]';
+  if (msg.msgType === 'FILE') return msg.content ? `[Tệp] ${msg.content}` : '[Tệp đính kèm]';
+  if (msg.msgType === 'VOICE') return '[Tin nhắn thoại]';
+  return msg.content;
 }
 
 function mergeSessionMessages(currentList = [], incomingList = [], outboxList = []) {
@@ -41,7 +57,7 @@ function mergeSessionMessages(currentList = [], incomingList = [], outboxList = 
 
 /**
  * Custom hook quan ly chung trang thai phien chat, tin nhan, WebSocket,
- * Outbox, Reconnect Sync, Typing indicator va trang thai DELIVERED/READ
+ * Outbox, Reconnect Sync, Typing, Thu hoi/Sua/Reaction, Am thanh & Badge tieu de tab
  */
 export function useLiveChat(user, token) {
   const [sessions, setSessions] = useState([]);
@@ -52,12 +68,30 @@ export function useLiveChat(user, token) {
   const [simulatedOffline, setSimulatedOffline] = useState(false);
   const [logs, setLogs] = useState([]);
   const [unreadCounts, setUnreadCounts] = useState({});
+  const [soundEnabled, setSoundEnabledState] = useState(() => getSoundEnabled());
+  const [chatThemeId, setChatThemeIdState] = useState(() => getStoredThemeId());
+
+  useEffect(() => {
+    clearLegacyDarkMode();
+  }, []);
 
   const wsClientRef = useRef(null);
   const activeSessionIdRef = useRef(null);
   const typingClearTimersRef = useRef({});
   const localTypingStopTimerRef = useRef({});
   const lastTypingSentAtRef = useRef({});
+
+  // Cap nhat so tin chua doc / phien cho tren tieu de tab trinh duyet
+  useEffect(() => {
+    const unreadSum = Object.values(unreadCounts).reduce((sum, n) => sum + (n || 0), 0);
+    const waitingCount =
+      user?.role === 'AGENT' ? sessions.filter((s) => s.status === 'WAITING').length : 0;
+    const total = unreadSum + waitingCount;
+    document.title = total > 0 ? `(${total}) Live Chat Support` : 'Live Chat Support';
+    return () => {
+      document.title = 'Live Chat Support';
+    };
+  }, [unreadCounts, sessions, user?.role]);
 
   const markLatestAsRead = useCallback(
     (sessionId, msgs) => {
@@ -89,9 +123,14 @@ export function useLiveChat(user, token) {
             senderRole: user.role,
             clientMsgId: o.clientMsgId,
             content: o.content,
-            msgType: 'TEXT',
+            msgType: o.msgType || 'TEXT',
             status: 'PENDING',
-            createdAt: o.createdAt
+            createdAt: o.createdAt,
+            replyTo: o.replyTo || null,
+            isRecalled: false,
+            editedAt: null,
+            attachment: o.attachment || null,
+            reactions: []
           }));
 
         for (const m of serverMsgs) {
@@ -146,13 +185,13 @@ export function useLiveChat(user, token) {
             setSessions((prev) =>
               prev.map((s) =>
                 s.id === msg.sessionId
-                  ? { ...s, lastMessage: msg.content, lastMessageAt: msg.createdAt }
+                  ? { ...s, lastMessage: formatPreviewText(msg), lastMessageAt: msg.createdAt }
                   : s
               )
             );
-            // Xoa trang thai dang go khi doi phuong da gui tin xong
             if (msg.senderId !== user.id) {
               setTypingBySession((prev) => ({ ...prev, [msg.sessionId]: null }));
+              playNotificationSound('message');
               if (activeSessionIdRef.current === msg.sessionId) {
                 if (msg.id) {
                   wsClientRef.current?.sendMarkRead(msg.sessionId, msg.id);
@@ -196,6 +235,95 @@ export function useLiveChat(user, token) {
                   m.id && m.senderId === user.id && m.id <= upToMsgId
                     ? { ...m, status: pickHigherStatus(m.status, status) }
                     : m
+                )
+              };
+            });
+            break;
+          }
+
+          case 'MSG_RECALL': {
+            const { sessionId, messageId } = packet.payload || {};
+            if (!sessionId || !messageId) return;
+            setMessagesBySession((prev) => {
+              const list = prev[sessionId];
+              if (!list) return prev;
+              return {
+                ...prev,
+                [sessionId]: list.map((m) => {
+                  if (m.id === messageId) {
+                    return {
+                      ...m,
+                      isRecalled: true,
+                      isPinned: false,
+                      content: '',
+                      attachment: null
+                    };
+                  }
+                  if (m.replyTo && m.replyTo.id === messageId) {
+                    return {
+                      ...m,
+                      replyTo: {
+                        ...m.replyTo,
+                        isRecalled: true,
+                        content: 'Tin nhắn đã được thu hồi'
+                      }
+                    };
+                  }
+                  return m;
+                })
+              };
+            });
+            break;
+          }
+
+          case 'MSG_EDIT': {
+            const { sessionId, messageId, content, editedAt } = packet.payload || {};
+            if (!sessionId || !messageId) return;
+            setMessagesBySession((prev) => {
+              const list = prev[sessionId];
+              if (!list) return prev;
+              return {
+                ...prev,
+                [sessionId]: list.map((m) => {
+                  if (m.id === messageId) {
+                    return { ...m, content, editedAt };
+                  }
+                  if (m.replyTo && m.replyTo.id === messageId) {
+                    return { ...m, replyTo: { ...m.replyTo, content } };
+                  }
+                  return m;
+                })
+              };
+            });
+            break;
+          }
+
+          case 'MSG_REACTION': {
+            const { sessionId, messageId, reactions } = packet.payload || {};
+            if (!sessionId || !messageId) return;
+            setMessagesBySession((prev) => {
+              const list = prev[sessionId];
+              if (!list) return prev;
+              return {
+                ...prev,
+                [sessionId]: list.map((m) =>
+                  m.id === messageId ? { ...m, reactions: reactions || [] } : m
+                )
+              };
+            });
+            break;
+          }
+
+          case 'MSG_PIN': {
+            const { sessionId, messageId, isPinned } = packet.payload || {};
+            if (!sessionId || !messageId) return;
+            setMessagesBySession((prev) => {
+              const list = prev[sessionId];
+              if (!list) return prev;
+              return {
+                ...prev,
+                [sessionId]: list.map((m) =>
+                  m.id === messageId ? { ...m, isPinned: Boolean(isPinned) } : m
                 )
               };
             });
@@ -263,6 +391,9 @@ export function useLiveChat(user, token) {
           case 'SESSION_CREATED': {
             const created = packet.payload;
             if (!created) return;
+            if (user.role === 'AGENT') {
+              playNotificationSound('session');
+            }
             setSessions((prev) => {
               if (prev.some((s) => s.id === created.id)) return prev;
               return [created, ...prev];
@@ -287,6 +418,15 @@ export function useLiveChat(user, token) {
                 [sysMsg.sessionId]: mergeSessionMessages(prev[sysMsg.sessionId], [sysMsg], [])
               }));
             }
+            break;
+          }
+
+          case 'SESSION_RATED': {
+            const ratedSession = packet.payload;
+            if (!ratedSession) return;
+            setSessions((prev) =>
+              prev.map((s) => (s.id === ratedSession.id ? ratedSession : s))
+            );
             break;
           }
 
@@ -353,18 +493,52 @@ export function useLiveChat(user, token) {
     }, 2200);
   }, []);
 
-  const sendMessage = useCallback((sessionId, content) => {
-    if (!wsClientRef.current || !content.trim()) return;
+  const sendMessage = useCallback((sessionId, content, options = {}) => {
+    if (!wsClientRef.current) return;
+    const msgType = options.msgType || 'TEXT';
+    const text = (content || '').trim();
+    if (msgType === 'TEXT' && !text) return;
+
     if (localTypingStopTimerRef.current[sessionId]) {
       clearTimeout(localTypingStopTimerRef.current[sessionId]);
       wsClientRef.current.sendTyping(sessionId, false);
       lastTypingSentAtRef.current[sessionId] = 0;
     }
-    const localMsg = wsClientRef.current.sendChatMessage(sessionId, content.trim());
+    const localMsg = wsClientRef.current.sendChatMessage(sessionId, text, options);
     setMessagesBySession((prev) => ({
       ...prev,
       [sessionId]: mergeSessionMessages(prev[sessionId], [], [localMsg])
     }));
+  }, []);
+
+  const recallMessage = useCallback((sessionId, messageId) => {
+    wsClientRef.current?.sendRecallMessage(sessionId, messageId);
+  }, []);
+
+  const editMessage = useCallback((sessionId, messageId, content) => {
+    wsClientRef.current?.sendEditMessage(sessionId, messageId, content);
+  }, []);
+
+  const toggleReaction = useCallback((sessionId, messageId, emoji) => {
+    wsClientRef.current?.sendToggleReaction(sessionId, messageId, emoji);
+  }, []);
+
+  const togglePin = useCallback((sessionId, messageId, isPinned) => {
+    wsClientRef.current?.sendTogglePin(sessionId, messageId, isPinned);
+  }, []);
+
+  const setChatTheme = useCallback((themeId) => {
+    if (!CHAT_THEMES[themeId]) return;
+    setStoredThemeId(themeId);
+    setChatThemeIdState(themeId);
+  }, []);
+
+  const toggleSound = useCallback(() => {
+    setSoundEnabledState((prev) => {
+      const next = !prev;
+      setSoundEnabled(next);
+      return next;
+    });
   }, []);
 
   const toggleSimulateOffline = useCallback(() => {
@@ -385,9 +559,18 @@ export function useLiveChat(user, token) {
     toggleSimulateOffline,
     logs,
     unreadCounts,
+    soundEnabled,
+    toggleSound,
+    chatTheme: CHAT_THEMES[chatThemeId] || CHAT_THEMES.indigo,
+    chatThemeId,
+    setChatTheme,
     refreshSessions,
     setActiveSessionId,
     notifyTyping,
-    sendMessage
+    sendMessage,
+    recallMessage,
+    editMessage,
+    toggleReaction,
+    togglePin
   };
 }

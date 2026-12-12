@@ -15,6 +15,9 @@ public class AppDbContext : DbContext
     public DbSet<User> Users => Set<User>();
     public DbSet<ChatSession> ChatSessions => Set<ChatSession>();
     public DbSet<Message> Messages => Set<Message>();
+    public DbSet<Attachment> Attachments => Set<Attachment>();
+    public DbSet<MessageReaction> MessageReactions => Set<MessageReaction>();
+    public DbSet<QuickReply> QuickReplies => Set<QuickReply>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -28,7 +31,11 @@ public class AppDbContext : DbContext
 
         modelBuilder.Entity<ChatSession>(entity =>
         {
-            entity.ToTable(t => t.HasCheckConstraint("chk_chat_sessions_status", "status IN ('WAITING', 'ACTIVE', 'CLOSED')"));
+            entity.ToTable(t =>
+            {
+                t.HasCheckConstraint("chk_chat_sessions_status", "status IN ('WAITING', 'ACTIVE', 'CLOSED')");
+                t.HasCheckConstraint("chk_chat_sessions_rating", "rating IS NULL OR (rating BETWEEN 1 AND 5)");
+            });
             entity.HasOne(s => s.Customer)
                 .WithMany()
                 .HasForeignKey(s => s.CustomerId)
@@ -40,11 +47,24 @@ public class AppDbContext : DbContext
                 .OnDelete(DeleteBehavior.Restrict);
         });
 
+        modelBuilder.Entity<Attachment>(entity =>
+        {
+            entity.HasOne(a => a.Session)
+                .WithMany()
+                .HasForeignKey(a => a.SessionId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasOne(a => a.Uploader)
+                .WithMany()
+                .HasForeignKey(a => a.UploaderId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
         modelBuilder.Entity<Message>(entity =>
         {
             entity.ToTable(t =>
             {
-                t.HasCheckConstraint("chk_messages_msg_type", "msg_type IN ('TEXT', 'SYSTEM')");
+                t.HasCheckConstraint("chk_messages_msg_type", "msg_type IN ('TEXT', 'SYSTEM', 'IMAGE', 'FILE', 'VOICE')");
                 t.HasCheckConstraint("chk_messages_status", "status IN ('SENT', 'DELIVERED', 'READ')");
             });
 
@@ -65,6 +85,43 @@ public class AppDbContext : DbContext
                 .WithMany()
                 .HasForeignKey(m => m.SenderId)
                 .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(m => m.ReplyToMessage)
+                .WithMany()
+                .HasForeignKey(m => m.ReplyToMsgId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            entity.HasOne(m => m.Attachment)
+                .WithMany()
+                .HasForeignKey(m => m.AttachmentId)
+                .OnDelete(DeleteBehavior.SetNull);
+        });
+
+        modelBuilder.Entity<MessageReaction>(entity =>
+        {
+            // Moi nguoi dung chi giu 1 cam xuc tren 1 tin nhan (kieu Messenger)
+            entity.HasIndex(r => new { r.MessageId, r.UserId })
+                .IsUnique()
+                .HasDatabaseName("idx_message_reactions_unique");
+
+            entity.HasOne(r => r.Message)
+                .WithMany(m => m.Reactions)
+                .HasForeignKey(r => r.MessageId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasOne(r => r.User)
+                .WithMany()
+                .HasForeignKey(r => r.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<QuickReply>(entity =>
+        {
+            entity.HasIndex(q => q.Shortcut).IsUnique();
+            entity.HasOne(q => q.Creator)
+                .WithMany()
+                .HasForeignKey(q => q.CreatedBy)
+                .OnDelete(DeleteBehavior.SetNull);
         });
     }
 }

@@ -1,7 +1,19 @@
-import { Wifi, WifiOff, RefreshCw, Terminal, LogOut, Activity } from 'lucide-react';
+import { useState } from 'react';
+import {
+  Wifi,
+  WifiOff,
+  RefreshCw,
+  Terminal,
+  LogOut,
+  Activity,
+  Volume2,
+  VolumeX,
+  Palette
+} from 'lucide-react';
+import { CHAT_THEMES } from '../utils/theme';
 
 /**
- * Thanh trang thai ket noi WebSocket, nut Gia lap rot mang va bat/tat Nhat ky goi tin LTM
+ * Thanh trang thai ket noi WebSocket, nut Gia lap rot mang, Theme, Am bao va Nhat ky goi tin
  */
 export default function ConnectionStatusBar({
   user,
@@ -9,11 +21,17 @@ export default function ConnectionStatusBar({
   wsMeta,
   simulatedOffline,
   onToggleSimulateOffline,
+  soundEnabled = true,
+  onToggleSound,
+  chatThemeId = 'indigo',
+  onChangeTheme,
   showLogs,
   onToggleLogs,
   onOpenMonitor,
   onLogout
 }) {
+  const [showThemeMenu, setShowThemeMenu] = useState(false);
+
   const statusBadge = {
     CONNECTED: {
       label: 'WebSocket: Đã kết nối',
@@ -56,9 +74,14 @@ export default function ConnectionStatusBar({
         </div>
         <div>
           <div className="font-semibold text-slate-900 text-sm leading-tight">
-            Live Chat Support <span className="text-xs font-normal text-slate-500">({user.role === 'AGENT' ? 'Nhân viên' : 'Khách hàng'})</span>
+            Live Chat Support{' '}
+            <span className="text-xs font-normal text-slate-500">
+              ({user.role === 'AGENT' ? 'Nhân viên' : 'Khách hàng'})
+            </span>
           </div>
-          <div className="text-xs text-slate-600">{user.fullName} (@{user.username})</div>
+          <div className="text-xs text-slate-600">
+            {user.fullName} (@{user.username})
+          </div>
         </div>
       </div>
 
@@ -93,6 +116,59 @@ export default function ConnectionStatusBar({
           >
             <Activity className="w-3.5 h-3.5" />
             <span>Giám sát Server</span>
+          </button>
+        )}
+
+        {onChangeTheme && (
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => setShowThemeMenu((v) => !v)}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 transition"
+              title="Đổi màu chủ đề khung chat"
+            >
+              <Palette className="w-3.5 h-3.5 text-indigo-600" />
+              <span className="hidden md:inline">Chủ đề</span>
+            </button>
+
+            {showThemeMenu && (
+              <div className="absolute right-0 mt-1.5 w-48 bg-white rounded-xl shadow-xl border border-slate-200 p-2 z-40 space-y-1">
+                {Object.values(CHAT_THEMES).map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => {
+                      onChangeTheme(t.id);
+                      setShowThemeMenu(false);
+                    }}
+                    className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-left transition ${
+                      chatThemeId === t.id
+                        ? 'bg-indigo-50 text-indigo-700 font-semibold'
+                        : 'text-slate-700 hover:bg-slate-100'
+                    }`}
+                  >
+                    <span className={`w-3.5 h-3.5 rounded-full shrink-0 ${t.swatch}`} />
+                    <span className="truncate">{t.label}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {onToggleSound && (
+          <button
+            type="button"
+            onClick={onToggleSound}
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 transition"
+            title={soundEnabled ? 'Đang bật âm thanh thông báo' : 'Đang tắt âm thanh thông báo'}
+          >
+            {soundEnabled ? (
+              <Volume2 className="w-3.5 h-3.5 text-indigo-600" />
+            ) : (
+              <VolumeX className="w-3.5 h-3.5 text-slate-400" />
+            )}
+            <span className="hidden md:inline">{soundEnabled ? 'Âm báo' : 'Tắt tiếng'}</span>
           </button>
         )}
 
