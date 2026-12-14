@@ -19,7 +19,18 @@ public record UserDto(
     string Username,
     string FullName,
     string Role,
-    bool IsOnline
+    bool IsOnline,
+    string? AvatarUrl = null,
+    DateTime? CreatedAt = null
+);
+
+public record UpdateProfileRequest(
+    [Required, MinLength(2), MaxLength(100)] string FullName
+);
+
+public record ChangePasswordRequest(
+    [Required] string CurrentPassword,
+    [Required, MinLength(4), MaxLength(100)] string NewPassword
 );
 
 public record AuthResponse(
@@ -89,7 +100,9 @@ public record SessionDto(
     string? LastMessage,
     DateTime? LastMessageAt,
     short? Rating = null,
-    string? RatingComment = null
+    string? RatingComment = null,
+    string? CustomerAvatarUrl = null,
+    string? AgentAvatarUrl = null
 );
 
 public record MessageDto(
@@ -108,5 +121,6 @@ public record MessageDto(
     DateTime? EditedAt = null,
     AttachmentDto? Attachment = null,
     List<ReactionDto>? Reactions = null,
-    bool IsPinned = false
+    bool IsPinned = false,
+    string? SenderAvatarUrl = null
 );

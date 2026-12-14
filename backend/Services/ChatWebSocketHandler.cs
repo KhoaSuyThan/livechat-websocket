@@ -391,7 +391,14 @@ public class ChatWebSocketHandler
             return;
         }
 
-        var msgDto = ChatDtoMapper.ToMessageDto(message, null, conn.FullName, conn.Role);
+        var senderAvatarUpdatedAt = await db.Users
+            .AsNoTracking()
+            .Where(u => u.Id == conn.UserId)
+            .Select(u => u.AvatarUpdatedAt)
+            .FirstOrDefaultAsync();
+        var senderAvatarUrl = ChatDtoMapper.BuildAvatarUrl(conn.UserId, senderAvatarUpdatedAt);
+
+        var msgDto = ChatDtoMapper.ToMessageDto(message, null, conn.FullName, conn.Role, senderAvatarUrl);
 
         var outbound = new ChatPacket
         {
@@ -917,7 +924,9 @@ public class ChatWebSocketHandler
                 ChatDtoMapper.FormatLastMessagePreview(lastMsg),
                 lastMsg?.CreatedAt,
                 s.Rating,
-                s.RatingComment
+                s.RatingComment,
+                ChatDtoMapper.BuildAvatarUrl(s.CustomerId, s.Customer?.AvatarUpdatedAt),
+                s.AgentId.HasValue ? ChatDtoMapper.BuildAvatarUrl(s.AgentId.Value, s.Agent?.AvatarUpdatedAt) : null
             ));
         }
 

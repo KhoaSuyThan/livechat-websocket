@@ -411,7 +411,9 @@ public class SessionsController : ControllerBase
         ChatDtoMapper.FormatLastMessagePreview(lastMsg),
         lastMsg?.CreatedAt,
         s.Rating,
-        s.RatingComment
+        s.RatingComment,
+        ChatDtoMapper.BuildAvatarUrl(s.CustomerId, s.Customer?.AvatarUpdatedAt),
+        s.AgentId.HasValue ? ChatDtoMapper.BuildAvatarUrl(s.AgentId.Value, s.Agent?.AvatarUpdatedAt) : null
     );
 
     private static MessageDto MapToMessageDto(Message m, string senderName, string senderRole) =>

@@ -142,6 +142,9 @@ static async Task InitializeDatabaseAsync(IServiceProvider services)
                     full_name VARCHAR(100) NOT NULL,
                     role VARCHAR(20) NOT NULL CHECK (role IN ('CUSTOMER', 'AGENT')),
                     is_online BOOLEAN NOT NULL DEFAULT FALSE,
+                    avatar_data BYTEA,
+                    avatar_content_type VARCHAR(50),
+                    avatar_updated_at TIMESTAMPTZ,
                     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
                 );
 
@@ -202,6 +205,10 @@ static async Task InitializeDatabaseAsync(IServiceProvider services)
                     created_by BIGINT REFERENCES users(id) ON DELETE SET NULL,
                     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
                 );
+
+                ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_data BYTEA;
+                ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_content_type VARCHAR(50);
+                ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_updated_at TIMESTAMPTZ;
 
                 ALTER TABLE chat_sessions ADD COLUMN IF NOT EXISTS rating SMALLINT;
                 ALTER TABLE chat_sessions ADD COLUMN IF NOT EXISTS rating_comment TEXT;

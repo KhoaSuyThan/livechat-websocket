@@ -6,6 +6,13 @@ Các cập nhật mới nhất luôn được đặt ở trên cùng.
 
 ---
 
+## [2026-12-14] - Bổ sung Ảnh nền khung chat dịu mắt, Avatar & Mục Thông tin cá nhân
+- Mở rộng bảng `users` trong PostgreSQL (`database/init.sql`, `backend/Program.cs`, `User.cs`) thêm 3 cột `avatar_data BYTEA`, `avatar_content_type VARCHAR(50)`, `avatar_updated_at TIMESTAMPTZ` theo cơ chế `ADD COLUMN IF NOT EXISTS` an toàn khi khởi động lại hoặc pull code mới.
+- Bổ sung REST API quản lý hồ sơ cá nhân trong `AuthController.cs` (`GET /api/users/{id}/avatar`, `POST /api/auth/avatar`, `DELETE /api/auth/avatar`, `PUT /api/auth/profile`, `POST /api/auth/change-password`), cập nhật `ConnectionManager` & `ChatDtoMapper` và thêm gói WebSocket `PROFILE_UPDATED` (`ChatPacket.cs`) đồng bộ Avatar/Tên real-time cho các phiên liên quan.
+- Bổ sung bộ 6 ảnh nền khung chat pastel dịu mắt (`CHAT_WALLPAPERS` trong `theme.js`, mặc định *Mây xanh dịu*) tích hợp ngay trong menu **Chủ đề & Nền** (`ConnectionStatusBar.jsx`) và áp dụng lên `ChatMessageList.jsx`.
+- Xây dựng component `UserAvatar.jsx` (ảnh tròn + fallback chữ cái đầu trên nền pastel theo tên + chấm Online) và `ProfileModal.jsx` (cắt vuông & nén ảnh 256×256 bằng Canvas, đổi/gỡ Avatar, đổi tên hiển thị, đổi mật khẩu); tích hợp đồng bộ vào Header, danh sách phiên, hàng đợi và cạnh bong bóng tin nhắn đối phương (`App.jsx`, `useLiveChat.js`, `CustomerChatPage.jsx`, `AgentDashboardPage.jsx`).
+- Kiểm chứng build thành công `dotnet build` (`0 Error(s)`) và `npm run build`, kiểm thử thực tế API Avatar/Profile/Password và broadcast WebSocket `PROFILE_UPDATED` tại `http://localhost:5173`.
+
 ## [2026-12-12] - Nâng cấp Boxchat chuẩn Messenger/Zalo & CSKH
 - Mở rộng schema PostgreSQL (`database/init.sql`, `backend/Program.cs`, `AppDbContext.cs`) theo cơ chế idempotent an toàn (`IF NOT EXISTS`): thêm 3 bảng `attachments` (lưu ảnh/tệp `BYTEA` tối đa 5 MB), `message_reactions`, `quick_replies` (tự seed 6 mẫu câu CSKH `/chao`, `/ktra`, `/anh`, `/cho`, `/xong`, `/camon`), cùng các cột mới cho `messages` (`reply_to_msg_id`, `is_recalled`, `edited_at`, `attachment_id`) và `chat_sessions` (`rating`, `rating_comment`).
 - Bổ sung REST API (`AttachmentsController`, `QuickRepliesController`, `POST /api/sessions/{id}/rating`) và `ChatDtoMapper` ánh xạ đồng bộ `ReplyTo`, `Attachment`, `Reactions`.

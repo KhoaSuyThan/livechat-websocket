@@ -37,6 +37,15 @@ export default function App() {
     setAuth({ token: null, user: null });
   };
 
+  const handleUserUpdated = (updatedUser, newToken) => {
+    setAuth((prev) => {
+      const nextToken = newToken || prev.token;
+      const nextUser = { ...prev.user, ...updatedUser };
+      setAuthStorage(nextToken, nextUser);
+      return { token: nextToken, user: nextUser };
+    });
+  };
+
   if (verifying) {
     return (
       <div className="min-h-screen flex items-center justify-center text-sm text-slate-500">
@@ -50,8 +59,22 @@ export default function App() {
   }
 
   if (auth.user.role === 'AGENT') {
-    return <AgentDashboardPage user={auth.user} token={auth.token} onLogout={handleLogout} />;
+    return (
+      <AgentDashboardPage
+        user={auth.user}
+        token={auth.token}
+        onUserUpdated={handleUserUpdated}
+        onLogout={handleLogout}
+      />
+    );
   }
 
-  return <CustomerChatPage user={auth.user} token={auth.token} onLogout={handleLogout} />;
+  return (
+    <CustomerChatPage
+      user={auth.user}
+      token={auth.token}
+      onUserUpdated={handleUserUpdated}
+      onLogout={handleLogout}
+    />
+  );
 }

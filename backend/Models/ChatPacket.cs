@@ -38,5 +38,6 @@ public static class PacketTypes
     public const string MsgReaction = "MSG_REACTION";
     public const string MsgPin = "MSG_PIN";
     public const string SessionRated = "SESSION_RATED";
+    public const string ProfileUpdated = "PROFILE_UPDATED";
     public const string Error = "ERROR";
 }

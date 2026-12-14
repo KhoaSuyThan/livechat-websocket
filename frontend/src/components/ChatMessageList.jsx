@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { attachmentsApi } from '../services/api';
 import VoiceMessagePlayer from './VoiceMessagePlayer';
+import UserAvatar from './UserAvatar';
 
 const QUICK_REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '😡'];
 const LINK_SPLIT_REGEX = /(https?:\/\/[^\s<]+|www\.[^\s<]+)/gi;
@@ -110,6 +111,7 @@ export default function ChatMessageList({
   currentUserId,
   typingUserName,
   theme,
+  wallpaper,
   sessionClosed = false,
   searchQuery = '',
   activeMatchMsgId = null,
@@ -231,7 +233,10 @@ export default function ChatMessageList({
 
   if ((!messages || messages.length === 0) && !typingUserName) {
     return (
-      <div className="flex-1 flex items-center justify-center text-slate-400 text-sm p-6 bg-slate-50">
+      <div
+        className="flex-1 flex items-center justify-center text-slate-500 text-sm p-6 bg-slate-50"
+        style={wallpaper?.style}
+      >
         Chưa có tin nhắn nào trong phiên này.
       </div>
     );
@@ -241,7 +246,10 @@ export default function ChatMessageList({
   const latestPin = pinnedMessages.length > 0 ? pinnedMessages[pinnedMessages.length - 1] : null;
 
   return (
-    <div className="relative flex-1 min-h-0 flex flex-col bg-slate-50">
+    <div
+      className="relative flex-1 min-h-0 flex flex-col bg-slate-50"
+      style={wallpaper?.style}
+    >
       {/* Thanh tin nhan da ghim o dau khung chat */}
       {latestPin && (
         <div className="border-b border-amber-200 bg-amber-50/90 px-3 py-2 text-xs z-10">
@@ -388,7 +396,7 @@ export default function ChatMessageList({
                   isMine ? 'items-end' : 'items-start'
                 } ${isFlashed ? 'bg-amber-100/80' : ''}`}
               >
-                <div className="text-[11px] text-slate-500 mb-1 px-1 flex items-center gap-1">
+                <div className={`text-[11px] text-slate-500 mb-1 px-1 flex items-center gap-1 ${!isMine ? 'pl-9' : ''}`}>
                   {isBot && <Bot className="w-3.5 h-3.5 text-violet-600" />}
                   <span className={isBot ? 'text-violet-700 font-medium' : ''}>
                     {isMine ? 'Bạn' : msg.senderName}
@@ -400,10 +408,19 @@ export default function ChatMessageList({
                   )}
                 </div>
 
-                <div className={`flex items-end gap-1.5 max-w-[85%] ${isMine ? 'flex-row-reverse' : 'flex-row'}`}>
+                <div className={`flex items-end gap-2 max-w-[85%] ${isMine ? 'flex-row-reverse' : 'flex-row'}`}>
+                  {!isMine && (
+                    <UserAvatar
+                      name={msg.senderName}
+                      avatarUrl={msg.senderAvatarUrl}
+                      size="sm"
+                      isBot={isBot}
+                      className="mb-0.5"
+                    />
+                  )}
                   <div className="relative flex flex-col">
                     {msg.isRecalled ? (
-                      <div className="rounded-2xl px-3.5 py-2 text-xs italic text-slate-400 border border-dashed border-slate-300 bg-white/70">
+                      <div className="rounded-2xl px-3.5 py-2 text-xs italic text-slate-400 border border-dashed border-slate-300 bg-white/80">
                         Tin nhắn đã được thu hồi
                       </div>
                     ) : (
@@ -414,8 +431,8 @@ export default function ChatMessageList({
                               ? 'bg-amber-500 text-white rounded-br-sm'
                               : `${bubbleMineCls} rounded-br-sm`
                             : isBot
-                            ? 'bg-violet-50 text-slate-800 border border-violet-200 rounded-bl-sm'
-                            : 'bg-white text-slate-800 border border-slate-200 rounded-bl-sm'
+                            ? 'bg-violet-50/95 text-slate-800 border border-violet-200 rounded-bl-sm'
+                            : 'bg-white/95 text-slate-800 border border-slate-200 rounded-bl-sm'
                         }`}
                       >
                         {msg.replyTo && (

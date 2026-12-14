@@ -12,8 +12,10 @@ import QuickReplyModal from '../components/QuickReplyModal';
 import ImageLightbox from '../components/ImageLightbox';
 import NetworkLogPanel from '../components/NetworkLogPanel';
 import ServerMonitorModal from '../components/ServerMonitorModal';
+import ProfileModal from '../components/ProfileModal';
+import UserAvatar from '../components/UserAvatar';
 
-export default function AgentDashboardPage({ user, token, onLogout }) {
+export default function AgentDashboardPage({ user, token, onUserUpdated, onLogout }) {
   const {
     sessions,
     setSessions,
@@ -30,6 +32,9 @@ export default function AgentDashboardPage({ user, token, onLogout }) {
     chatTheme,
     chatThemeId,
     setChatTheme,
+    chatWallpaper,
+    wallpaperId,
+    setWallpaper,
     setActiveSessionId,
     notifyTyping,
     sendMessage,
@@ -37,7 +42,7 @@ export default function AgentDashboardPage({ user, token, onLogout }) {
     editMessage,
     toggleReaction,
     togglePin
-  } = useLiveChat(user, token);
+  } = useLiveChat(user, token, onUserUpdated);
 
   // Ho tro nhan vien mo nhieu tab phien chat cung luc
   const [openTabIds, setOpenTabIds] = useState([]);
@@ -47,6 +52,7 @@ export default function AgentDashboardPage({ user, token, onLogout }) {
   const [showLogs, setShowLogs] = useState(false);
   const [showMonitor, setShowMonitor] = useState(false);
   const [showMediaDrawer, setShowMediaDrawer] = useState(false);
+  const [showProfile, setShowProfile] = useState(false);
 
   const [quickReplies, setQuickReplies] = useState([]);
   const [showQuickReplyModal, setShowQuickReplyModal] = useState(false);
@@ -211,6 +217,9 @@ export default function AgentDashboardPage({ user, token, onLogout }) {
         onToggleSound={toggleSound}
         chatThemeId={chatThemeId}
         onChangeTheme={setChatTheme}
+        wallpaperId={wallpaperId}
+        onChangeWallpaper={setWallpaper}
+        onOpenProfile={() => setShowProfile(true)}
         showLogs={showLogs}
         onToggleLogs={() => setShowLogs((v) => !v)}
         onOpenMonitor={() => setShowMonitor(true)}
@@ -246,13 +255,14 @@ export default function AgentDashboardPage({ user, token, onLogout }) {
                     className="p-2.5 rounded-xl border border-amber-200 bg-amber-50/60 space-y-2"
                   >
                     <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-1.5">
-                        <span
-                          className={`w-2 h-2 rounded-full ${
-                            s.customerOnline ? 'bg-emerald-500' : 'bg-slate-400'
-                          }`}
+                      <div className="flex items-center gap-2 min-w-0">
+                        <UserAvatar
+                          name={s.customerName}
+                          avatarUrl={s.customerAvatarUrl}
+                          size="xs"
+                          isOnline={s.customerOnline}
                         />
-                        <span className="text-xs font-semibold text-slate-900">
+                        <span className="text-xs font-semibold text-slate-900 truncate">
                           {s.customerName}
                         </span>
                       </div>
@@ -298,11 +308,12 @@ export default function AgentDashboardPage({ user, token, onLogout }) {
                       }`}
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-1.5 min-w-0">
-                          <span
-                            className={`w-2 h-2 rounded-full shrink-0 ${
-                              s.customerOnline ? 'bg-emerald-500' : 'bg-slate-400'
-                            }`}
+                        <div className="flex items-center gap-2 min-w-0">
+                          <UserAvatar
+                            name={s.customerName}
+                            avatarUrl={s.customerAvatarUrl}
+                            size="xs"
+                            isOnline={s.customerOnline}
                           />
                           <span className="text-xs font-semibold text-slate-900 truncate">
                             {s.customerName}
@@ -434,24 +445,25 @@ export default function AgentDashboardPage({ user, token, onLogout }) {
           ) : (
             <>
               <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between gap-3">
-                <div>
-                  <div className="flex items-center gap-2">
-                    <span className="font-semibold text-sm text-slate-900">
-                      Khách hàng: {activeSession.customerName}
-                    </span>
-                    <span className="text-xs text-slate-400">#{activeSession.id}</span>
-                  </div>
-                  <div className="text-xs text-slate-500 flex items-center gap-1.5 mt-0.5">
-                    <span
-                      className={`inline-block w-2 h-2 rounded-full ${
-                        activeSession.customerOnline ? 'bg-emerald-500' : 'bg-slate-400'
-                      }`}
-                    />
-                    <span>
+                <div className="flex items-center gap-2.5">
+                  <UserAvatar
+                    name={activeSession.customerName}
+                    avatarUrl={activeSession.customerAvatarUrl}
+                    size="md"
+                    isOnline={activeSession.customerOnline}
+                  />
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <span className="font-semibold text-sm text-slate-900">
+                        Khách hàng: {activeSession.customerName}
+                      </span>
+                      <span className="text-xs text-slate-400">#{activeSession.id}</span>
+                    </div>
+                    <div className="text-xs text-slate-500 mt-0.5">
                       {activeSession.customerOnline
                         ? 'Khách hàng đang Online'
                         : 'Khách hàng đang Offline / Tạm mất kết nối'}
-                    </span>
+                    </div>
                   </div>
                 </div>
 
@@ -528,6 +540,7 @@ export default function AgentDashboardPage({ user, token, onLogout }) {
                 currentUserId={user.id}
                 typingUserName={typingBySession[activeSession.id]}
                 theme={chatTheme}
+                wallpaper={chatWallpaper}
                 sessionClosed={activeSession.status !== 'ACTIVE'}
                 searchQuery={showSearch ? searchQuery : ''}
                 activeMatchMsgId={activeMatchMsgId}
@@ -600,6 +613,12 @@ export default function AgentDashboardPage({ user, token, onLogout }) {
         onRefresh={loadQuickReplies}
       />
       <ImageLightbox image={previewImage} onClose={() => setPreviewImage(null)} />
+      <ProfileModal
+        isOpen={showProfile}
+        onClose={() => setShowProfile(false)}
+        user={user}
+        onUserUpdated={onUserUpdated}
+      />
     </div>
   );
 }

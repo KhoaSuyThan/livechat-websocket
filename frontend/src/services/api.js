@@ -101,7 +101,22 @@ export const authApi = {
       method: 'POST',
       body: JSON.stringify({ username, password, fullName, role })
     }),
-  me: () => request('/api/auth/me')
+  me: () => request('/api/auth/me'),
+  updateProfile: (fullName) =>
+    request('/api/auth/profile', {
+      method: 'PUT',
+      body: JSON.stringify({ fullName })
+    }),
+  uploadAvatar: (file) => uploadFile('/api/auth/avatar', file),
+  deleteAvatar: () =>
+    request('/api/auth/avatar', {
+      method: 'DELETE'
+    }),
+  changePassword: (currentPassword, newPassword) =>
+    request('/api/auth/change-password', {
+      method: 'POST',
+      body: JSON.stringify({ currentPassword, newPassword })
+    })
 };
 
 export const sessionsApi = {

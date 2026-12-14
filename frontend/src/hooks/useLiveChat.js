@@ -4,9 +4,12 @@ import { LiveChatWsClient } from '../services/wsClient';
 import { getSoundEnabled, playNotificationSound, setSoundEnabled } from '../utils/sound';
 import {
   CHAT_THEMES,
+  CHAT_WALLPAPERS,
   clearLegacyDarkMode,
   getStoredThemeId,
-  setStoredThemeId
+  getStoredWallpaperId,
+  setStoredThemeId,
+  setStoredWallpaperId
 } from '../utils/theme';
 
 const STATUS_RANK = { PENDING: 0, SENT: 1, DELIVERED: 2, READ: 3 };
@@ -59,7 +62,7 @@ function mergeSessionMessages(currentList = [], incomingList = [], outboxList = 
  * Custom hook quan ly chung trang thai phien chat, tin nhan, WebSocket,
  * Outbox, Reconnect Sync, Typing, Thu hoi/Sua/Reaction, Am thanh & Badge tieu de tab
  */
-export function useLiveChat(user, token) {
+export function useLiveChat(user, token, onSelfProfileUpdated) {
   const [sessions, setSessions] = useState([]);
   const [messagesBySession, setMessagesBySession] = useState({});
   const [typingBySession, setTypingBySession] = useState({});
@@ -70,6 +73,14 @@ export function useLiveChat(user, token) {
   const [unreadCounts, setUnreadCounts] = useState({});
   const [soundEnabled, setSoundEnabledState] = useState(() => getSoundEnabled());
   const [chatThemeId, setChatThemeIdState] = useState(() => getStoredThemeId());
+  const [wallpaperId, setWallpaperIdState] = useState(() => getStoredWallpaperId());
+
+  const userRef = useRef(user);
+  const tokenRef = useRef(token);
+  const onSelfProfileUpdatedRef = useRef(onSelfProfileUpdated);
+  userRef.current = user;
+  tokenRef.current = token;
+  onSelfProfileUpdatedRef.current = onSelfProfileUpdated;
 
   useEffect(() => {
     clearLegacyDarkMode();
@@ -163,11 +174,13 @@ export function useLiveChat(user, token) {
   }, []);
 
   useEffect(() => {
-    if (!user || !token) return;
+    const currentUser = userRef.current;
+    const currentToken = tokenRef.current;
+    if (!currentUser || !currentToken) return;
 
     const client = new LiveChatWsClient({
-      user,
-      token,
+      user: currentUser,
+      token: currentToken,
       onStatusChange: (status, meta) => {
         setWsStatus(status);
         setWsMeta(meta);
@@ -391,7 +404,7 @@ export function useLiveChat(user, token) {
           case 'SESSION_CREATED': {
             const created = packet.payload;
             if (!created) return;
-            if (user.role === 'AGENT') {
+            if (userRef.current?.role === 'AGENT') {
               playNotificationSound('session');
             }
             setSessions((prev) => {
@@ -447,6 +460,52 @@ export function useLiveChat(user, token) {
             break;
           }
 
+          case 'PROFILE_UPDATED': {
+            const { userId, fullName, avatarUrl } = packet.payload || {};
+            if (!userId) return;
+
+            setSessions((prev) =>
+              prev.map((s) => {
+                let next = s;
+                if (s.customerId === userId) {
+                  next = { ...next, customerName: fullName, customerAvatarUrl: avatarUrl };
+                }
+                if (s.agentId === userId) {
+                  next = { ...next, agentName: fullName, agentAvatarUrl: avatarUrl };
+                }
+                return next;
+              })
+            );
+
+            setMessagesBySession((prev) => {
+              const nextMap = {};
+              for (const [sid, list] of Object.entries(prev)) {
+                nextMap[sid] = (list || []).map((m) => {
+                  let updated = m;
+                  if (m.senderId === userId) {
+                    updated = { ...updated, senderName: fullName, senderAvatarUrl: avatarUrl };
+                  }
+                  if (m.replyTo && m.replyTo.id) {
+                    const targetOrig = (list || []).find((x) => x.id === m.replyTo.id);
+                    if (targetOrig && targetOrig.senderId === userId) {
+                      updated = {
+                        ...updated,
+                        replyTo: { ...m.replyTo, senderName: fullName }
+                      };
+                    }
+                  }
+                  return updated;
+                });
+              }
+              return nextMap;
+            });
+
+            if (userRef.current?.id === userId) {
+              onSelfProfileUpdatedRef.current?.({ fullName, avatarUrl }, null);
+            }
+            break;
+          }
+
           default:
             break;
         }
@@ -463,7 +522,7 @@ export function useLiveChat(user, token) {
       client.disconnect();
       wsClientRef.current = null;
     };
-  }, [user, token, refreshSessions, markLatestAsRead]);
+  }, [user?.id, refreshSessions, markLatestAsRead]);
 
   const setActiveSessionId = useCallback(
     (sessionId) => {
@@ -533,6 +592,12 @@ export function useLiveChat(user, token) {
     setChatThemeIdState(themeId);
   }, []);
 
+  const setWallpaper = useCallback((id) => {
+    if (!CHAT_WALLPAPERS[id]) return;
+    setStoredWallpaperId(id);
+    setWallpaperIdState(id);
+  }, []);
+
   const toggleSound = useCallback(() => {
     setSoundEnabledState((prev) => {
       const next = !prev;
@@ -564,6 +629,9 @@ export function useLiveChat(user, token) {
     chatTheme: CHAT_THEMES[chatThemeId] || CHAT_THEMES.indigo,
     chatThemeId,
     setChatTheme,
+    chatWallpaper: CHAT_WALLPAPERS[wallpaperId] || CHAT_WALLPAPERS.cloud_pastel,
+    wallpaperId,
+    setWallpaper,
     refreshSessions,
     setActiveSessionId,
     notifyTyping,

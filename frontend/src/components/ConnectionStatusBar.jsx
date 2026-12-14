@@ -10,10 +10,11 @@ import {
   VolumeX,
   Palette
 } from 'lucide-react';
-import { CHAT_THEMES } from '../utils/theme';
+import { CHAT_THEMES, CHAT_WALLPAPERS } from '../utils/theme';
+import UserAvatar from './UserAvatar';
 
 /**
- * Thanh trang thai ket noi WebSocket, nut Gia lap rot mang, Theme, Am bao va Nhat ky goi tin
+ * Thanh trang thai ket noi WebSocket, nut mo Thong tin ca nhan, Chu de/Anh nen, Am bao va Nhat ky goi tin
  */
 export default function ConnectionStatusBar({
   user,
@@ -25,6 +26,9 @@ export default function ConnectionStatusBar({
   onToggleSound,
   chatThemeId = 'indigo',
   onChangeTheme,
+  wallpaperId = 'cloud_pastel',
+  onChangeWallpaper,
+  onOpenProfile,
   showLogs,
   onToggleLogs,
   onOpenMonitor,
@@ -67,23 +71,31 @@ export default function ConnectionStatusBar({
   const StatusIcon = statusBadge.Icon;
 
   return (
-    <header className="bg-white border-b border-slate-200 px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
-      <div className="flex items-center gap-3">
-        <div className="h-9 w-9 rounded-lg bg-indigo-600 text-white font-bold flex items-center justify-center text-sm">
-          LC
-        </div>
+    <header className="bg-white border-b border-slate-200 px-4 py-2 flex flex-wrap items-center justify-between gap-3">
+      <button
+        type="button"
+        onClick={onOpenProfile}
+        className="flex items-center gap-2.5 px-2 py-1 -ml-2 rounded-xl hover:bg-slate-100 transition text-left group"
+        title="Mở thông tin cá nhân & đổi Avatar"
+      >
+        <UserAvatar
+          name={user.fullName}
+          avatarUrl={user.avatarUrl}
+          size="md"
+          isOnline={wsStatus === 'CONNECTED'}
+        />
         <div>
-          <div className="font-semibold text-slate-900 text-sm leading-tight">
-            Live Chat Support{' '}
-            <span className="text-xs font-normal text-slate-500">
-              ({user.role === 'AGENT' ? 'Nhân viên' : 'Khách hàng'})
+          <div className="font-semibold text-slate-900 text-sm leading-tight flex items-center gap-1.5">
+            <span>{user.fullName}</span>
+            <span className="text-[11px] font-normal px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700">
+              {user.role === 'AGENT' ? 'Nhân viên' : 'Khách hàng'}
             </span>
           </div>
-          <div className="text-xs text-slate-600">
-            {user.fullName} (@{user.username})
+          <div className="text-[11px] text-slate-500 group-hover:text-indigo-600 transition">
+            @{user.username} · Bấm để sửa hồ sơ & Avatar
           </div>
         </div>
-      </div>
+      </button>
 
       <div className="flex flex-wrap items-center gap-2">
         <div className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-xs font-medium ${statusBadge.cls}`}>
@@ -119,38 +131,72 @@ export default function ConnectionStatusBar({
           </button>
         )}
 
-        {onChangeTheme && (
+        {(onChangeTheme || onChangeWallpaper) && (
           <div className="relative">
             <button
               type="button"
               onClick={() => setShowThemeMenu((v) => !v)}
               className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 transition"
-              title="Đổi màu chủ đề khung chat"
+              title="Đổi màu tin nhắn & ảnh nền khung chat"
             >
               <Palette className="w-3.5 h-3.5 text-indigo-600" />
-              <span className="hidden md:inline">Chủ đề</span>
+              <span className="hidden md:inline">Chủ đề & Nền</span>
             </button>
 
             {showThemeMenu && (
-              <div className="absolute right-0 mt-1.5 w-48 bg-white rounded-xl shadow-xl border border-slate-200 p-2 z-40 space-y-1">
-                {Object.values(CHAT_THEMES).map((t) => (
-                  <button
-                    key={t.id}
-                    type="button"
-                    onClick={() => {
-                      onChangeTheme(t.id);
-                      setShowThemeMenu(false);
-                    }}
-                    className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-left transition ${
-                      chatThemeId === t.id
-                        ? 'bg-indigo-50 text-indigo-700 font-semibold'
-                        : 'text-slate-700 hover:bg-slate-100'
-                    }`}
-                  >
-                    <span className={`w-3.5 h-3.5 rounded-full shrink-0 ${t.swatch}`} />
-                    <span className="truncate">{t.label}</span>
-                  </button>
-                ))}
+              <div className="absolute right-0 mt-1.5 w-64 bg-white rounded-xl shadow-xl border border-slate-200 p-3 z-40 space-y-3">
+                {onChangeTheme && (
+                  <div>
+                    <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
+                      Màu tin nhắn
+                    </div>
+                    <div className="space-y-1">
+                      {Object.values(CHAT_THEMES).map((t) => (
+                        <button
+                          key={t.id}
+                          type="button"
+                          onClick={() => onChangeTheme(t.id)}
+                          className={`w-full flex items-center gap-2 px-2 py-1.5 rounded-lg text-xs text-left transition ${
+                            chatThemeId === t.id
+                              ? 'bg-indigo-50 text-indigo-700 font-semibold'
+                              : 'text-slate-700 hover:bg-slate-100'
+                          }`}
+                        >
+                          <span className={`w-3.5 h-3.5 rounded-full shrink-0 ${t.swatch}`} />
+                          <span className="truncate">{t.label}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {onChangeWallpaper && (
+                  <div className="pt-2 border-t border-slate-100">
+                    <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
+                      Ảnh nền khung chat
+                    </div>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {Object.values(CHAT_WALLPAPERS).map((wp) => (
+                        <button
+                          key={wp.id}
+                          type="button"
+                          onClick={() => onChangeWallpaper(wp.id)}
+                          className={`flex items-center gap-1.5 p-1.5 rounded-lg border text-[11px] text-left transition ${
+                            wallpaperId === wp.id
+                              ? 'border-indigo-500 bg-indigo-50/70 text-indigo-800 font-semibold'
+                              : 'border-slate-200 text-slate-700 hover:bg-slate-50'
+                          }`}
+                        >
+                          <span
+                            className="w-5 h-5 rounded border border-slate-200 shrink-0"
+                            style={wp.swatchStyle}
+                          />
+                          <span className="truncate">{wp.label.replace(' (Mặc định)', '')}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
             )}
           </div>

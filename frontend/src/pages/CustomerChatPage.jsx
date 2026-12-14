@@ -10,8 +10,10 @@ import SessionMediaDrawer from '../components/SessionMediaDrawer';
 import SessionRatingCard from '../components/SessionRatingCard';
 import ImageLightbox from '../components/ImageLightbox';
 import NetworkLogPanel from '../components/NetworkLogPanel';
+import ProfileModal from '../components/ProfileModal';
+import UserAvatar from '../components/UserAvatar';
 
-export default function CustomerChatPage({ user, token, onLogout }) {
+export default function CustomerChatPage({ user, token, onUserUpdated, onLogout }) {
   const {
     sessions,
     setSessions,
@@ -27,6 +29,9 @@ export default function CustomerChatPage({ user, token, onLogout }) {
     chatTheme,
     chatThemeId,
     setChatTheme,
+    chatWallpaper,
+    wallpaperId,
+    setWallpaper,
     setActiveSessionId,
     notifyTyping,
     sendMessage,
@@ -34,13 +39,14 @@ export default function CustomerChatPage({ user, token, onLogout }) {
     editMessage,
     toggleReaction,
     togglePin
-  } = useLiveChat(user, token);
+  } = useLiveChat(user, token, onUserUpdated);
 
   const [selectedId, setSelectedId] = useState(null);
   const [initialQuestion, setInitialQuestion] = useState('');
   const [creating, setCreating] = useState(false);
   const [showLogs, setShowLogs] = useState(false);
   const [showMediaDrawer, setShowMediaDrawer] = useState(false);
+  const [showProfile, setShowProfile] = useState(false);
 
   const [replyingTo, setReplyingTo] = useState(null);
   const [editingMsg, setEditingMsg] = useState(null);
@@ -197,6 +203,9 @@ export default function CustomerChatPage({ user, token, onLogout }) {
         onToggleSound={toggleSound}
         chatThemeId={chatThemeId}
         onChangeTheme={setChatTheme}
+        wallpaperId={wallpaperId}
+        onChangeWallpaper={setWallpaper}
+        onOpenProfile={() => setShowProfile(true)}
         showLogs={showLogs}
         onToggleLogs={() => setShowLogs((v) => !v)}
         onLogout={onLogout}
@@ -248,9 +257,15 @@ export default function CustomerChatPage({ user, token, onLogout }) {
                 }`}
               >
                 <div className="flex items-center justify-between gap-2 mb-1">
-                  <span className="text-xs font-semibold text-slate-800">
-                    Phiên #{s.id}
-                  </span>
+                  <div className="flex items-center gap-2 min-w-0">
+                    <UserAvatar
+                      name={s.agentName || 'Hỗ trợ viên'}
+                      avatarUrl={s.agentAvatarUrl}
+                      size="xs"
+                      isOnline={s.agentName ? s.agentOnline : undefined}
+                    />
+                    <span className="text-xs font-semibold text-slate-800 truncate">Phiên #{s.id}</span>
+                  </div>
                   {renderStatusBadge(s)}
                 </div>
                 <div className="text-xs text-slate-600 truncate">
@@ -291,27 +306,30 @@ export default function CustomerChatPage({ user, token, onLogout }) {
           ) : (
             <>
               <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between gap-3 bg-white">
-                <div>
-                  <div className="flex items-center gap-2">
-                    <span className="font-semibold text-sm text-slate-900">
-                      Phiên hỗ trợ #{activeSession.id}
-                    </span>
-                    {renderStatusBadge(activeSession)}
-                  </div>
-                  <div className="text-xs text-slate-500 mt-0.5">
-                    {activeSession.agentName ? (
-                      <span className="inline-flex items-center gap-1.5">
-                        Nhân viên: <strong>{activeSession.agentName}</strong>
-                        <span
-                          className={`inline-block w-2 h-2 rounded-full ${
-                            activeSession.agentOnline ? 'bg-emerald-500' : 'bg-slate-400'
-                          }`}
-                        />
-                        <span>{activeSession.agentOnline ? 'Online' : 'Offline'}</span>
+                <div className="flex items-center gap-2.5">
+                  <UserAvatar
+                    name={activeSession.agentName || 'Hỗ trợ viên'}
+                    avatarUrl={activeSession.agentAvatarUrl}
+                    size="md"
+                    isOnline={activeSession.agentName ? activeSession.agentOnline : undefined}
+                  />
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <span className="font-semibold text-sm text-slate-900">
+                        Phiên hỗ trợ #{activeSession.id}
                       </span>
-                    ) : (
-                      'Yêu cầu của bạn đang nằm trong hàng đợi...'
-                    )}
+                      {renderStatusBadge(activeSession)}
+                    </div>
+                    <div className="text-xs text-slate-500 mt-0.5">
+                      {activeSession.agentName ? (
+                        <span className="inline-flex items-center gap-1.5">
+                          Nhân viên: <strong>{activeSession.agentName}</strong>
+                          <span>· {activeSession.agentOnline ? 'Đang hoạt động' : 'Ngoại tuyến'}</span>
+                        </span>
+                      ) : (
+                        'Yêu cầu của bạn đang nằm trong hàng đợi...'
+                      )}
+                    </div>
                   </div>
                 </div>
 
@@ -378,6 +396,7 @@ export default function CustomerChatPage({ user, token, onLogout }) {
                 currentUserId={user.id}
                 typingUserName={typingBySession[activeSession.id]}
                 theme={chatTheme}
+                wallpaper={chatWallpaper}
                 sessionClosed={activeSession.status === 'CLOSED'}
                 searchQuery={showSearch ? searchQuery : ''}
                 activeMatchMsgId={activeMatchMsgId}
@@ -469,6 +488,12 @@ export default function CustomerChatPage({ user, token, onLogout }) {
       </div>
 
       <ImageLightbox image={previewImage} onClose={() => setPreviewImage(null)} />
+      <ProfileModal
+        isOpen={showProfile}
+        onClose={() => setShowProfile(false)}
+        user={user}
+        onUserUpdated={onUserUpdated}
+      />
     </div>
   );
 }
