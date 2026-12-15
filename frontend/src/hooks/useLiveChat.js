@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { sessionsApi } from '../services/api';
 import { LiveChatWsClient } from '../services/wsClient';
 import { getSoundEnabled, playNotificationSound, setSoundEnabled } from '../utils/sound';
+import { loadUserDrafts, saveUserDrafts } from '../utils/drafts';
 import {
   CHAT_THEMES,
   CHAT_WALLPAPERS,
@@ -71,6 +72,7 @@ export function useLiveChat(user, token, onSelfProfileUpdated) {
   const [simulatedOffline, setSimulatedOffline] = useState(false);
   const [logs, setLogs] = useState([]);
   const [unreadCounts, setUnreadCounts] = useState({});
+  const [draftsBySession, setDraftsBySession] = useState(() => loadUserDrafts(user?.id));
   const [soundEnabled, setSoundEnabledState] = useState(() => getSoundEnabled());
   const [chatThemeId, setChatThemeIdState] = useState(() => getStoredThemeId());
   const [wallpaperId, setWallpaperIdState] = useState(() => getStoredWallpaperId());
@@ -85,6 +87,10 @@ export function useLiveChat(user, token, onSelfProfileUpdated) {
   useEffect(() => {
     clearLegacyDarkMode();
   }, []);
+
+  useEffect(() => {
+    setDraftsBySession(loadUserDrafts(user?.id));
+  }, [user?.id]);
 
   const wsClientRef = useRef(null);
   const activeSessionIdRef = useRef(null);
@@ -598,6 +604,23 @@ export function useLiveChat(user, token, onSelfProfileUpdated) {
     setWallpaperIdState(id);
   }, []);
 
+  const setSessionDraft = useCallback((sessionId, value) => {
+    if (!sessionId) return;
+    const text = typeof value === 'string' ? value : '';
+    setDraftsBySession((prev) => {
+      const current = prev[sessionId] || '';
+      if (current === text) return prev;
+      const next = { ...prev };
+      if (text.length > 0) {
+        next[sessionId] = text;
+      } else {
+        delete next[sessionId];
+      }
+      saveUserDrafts(userRef.current?.id, next);
+      return next;
+    });
+  }, []);
+
   const toggleSound = useCallback(() => {
     setSoundEnabledState((prev) => {
       const next = !prev;
@@ -624,6 +647,8 @@ export function useLiveChat(user, token, onSelfProfileUpdated) {
     toggleSimulateOffline,
     logs,
     unreadCounts,
+    draftsBySession,
+    setSessionDraft,
     soundEnabled,
     toggleSound,
     chatTheme: CHAT_THEMES[chatThemeId] || CHAT_THEMES.indigo,

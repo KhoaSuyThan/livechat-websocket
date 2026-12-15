@@ -24,6 +24,8 @@ export default function CustomerChatPage({ user, token, onUserUpdated, onLogout 
     simulatedOffline,
     toggleSimulateOffline,
     logs,
+    draftsBySession,
+    setSessionDraft,
     soundEnabled,
     toggleSound,
     chatTheme,
@@ -271,8 +273,15 @@ export default function CustomerChatPage({ user, token, onUserUpdated, onLogout 
                 <div className="text-xs text-slate-600 truncate">
                   {s.agentName ? `NV: ${s.agentName}` : 'Chưa có nhân viên tiếp nhận'}
                 </div>
-                {s.lastMessage && (
-                  <div className="text-[11px] text-slate-400 truncate mt-1">{s.lastMessage}</div>
+                {s.status !== 'CLOSED' && draftsBySession[s.id]?.trim() ? (
+                  <div className="text-[11px] text-slate-600 truncate mt-1">
+                    <span className="text-rose-600 font-semibold">[Nháp]</span>{' '}
+                    {draftsBySession[s.id]}
+                  </div>
+                ) : (
+                  s.lastMessage && (
+                    <div className="text-[11px] text-slate-400 truncate mt-1">{s.lastMessage}</div>
+                  )
                 )}
               </button>
             ))}
@@ -462,6 +471,8 @@ export default function CustomerChatPage({ user, token, onUserUpdated, onLogout 
                 }
                 replyingTo={replyingTo}
                 editingMsg={editingMsg}
+                draft={draftsBySession[activeSession.id] || ''}
+                onDraftChange={setSessionDraft}
                 droppedBatch={droppedBatch}
                 onClearDroppedBatch={() => setDroppedBatch(null)}
                 onCancelReply={() => setReplyingTo(null)}

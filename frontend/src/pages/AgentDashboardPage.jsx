@@ -27,6 +27,8 @@ export default function AgentDashboardPage({ user, token, onUserUpdated, onLogou
     toggleSimulateOffline,
     logs,
     unreadCounts,
+    draftsBySession,
+    setSessionDraft,
     soundEnabled,
     toggleSound,
     chatTheme,
@@ -325,9 +327,16 @@ export default function AgentDashboardPage({ user, token, onUserUpdated, onLogou
                           </span>
                         )}
                       </div>
-                      <div className="text-[11px] text-slate-500 truncate mt-0.5">
-                        #{s.id} · {s.lastMessage || 'Bắt đầu trao đổi...'}
-                      </div>
+                      {draftsBySession[s.id]?.trim() ? (
+                        <div className="text-[11px] text-slate-600 truncate mt-0.5">
+                          <span className="text-rose-600 font-semibold">[Nháp]</span>{' '}
+                          {draftsBySession[s.id]}
+                        </div>
+                      ) : (
+                        <div className="text-[11px] text-slate-500 truncate mt-0.5">
+                          #{s.id} · {s.lastMessage || 'Bắt đầu trao đổi...'}
+                        </div>
+                      )}
                     </button>
                   );
                 })}
@@ -414,6 +423,14 @@ export default function AgentDashboardPage({ user, token, onUserUpdated, onLogou
                     <span>
                       #{s.id} {s.customerName}
                     </span>
+                    {!isSelected && draftsBySession[tabId]?.trim() && (
+                      <span
+                        className="px-1.5 py-0.2 rounded bg-amber-100 text-amber-700 text-[10px] font-semibold"
+                        title={`Bản nháp: ${draftsBySession[tabId]}`}
+                      >
+                        Nháp
+                      </span>
+                    )}
                     {unread > 0 && (
                       <span className="px-1.5 py-0.2 rounded-full bg-rose-600 text-white text-[10px]">
                         {unread}
@@ -579,6 +596,8 @@ export default function AgentDashboardPage({ user, token, onUserUpdated, onLogou
                 quickReplies={quickReplies}
                 replyingTo={replyingTo}
                 editingMsg={editingMsg}
+                draft={draftsBySession[activeSession.id] || ''}
+                onDraftChange={setSessionDraft}
                 droppedBatch={droppedBatch}
                 onClearDroppedBatch={() => setDroppedBatch(null)}
                 onCancelReply={() => setReplyingTo(null)}

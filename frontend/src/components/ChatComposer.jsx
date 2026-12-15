@@ -59,6 +59,8 @@ export default function ChatComposer({
   quickReplies = [],
   replyingTo,
   editingMsg,
+  draft = '',
+  onDraftChange,
   droppedBatch,
   onClearDroppedBatch,
   onCancelReply,
@@ -68,7 +70,7 @@ export default function ChatComposer({
   onNotifyTyping,
   onOpenQuickReplyModal
 }) {
-  const [text, setText] = useState('');
+  const [text, setText] = useState(() => draft || '');
   const [pendingFiles, setPendingFiles] = useState([]);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState('');
@@ -92,6 +94,22 @@ export default function ChatComposer({
   const discardOnStopRef = useRef(false);
 
   const accentBtnCls = theme?.accentBtn || 'bg-indigo-600 hover:bg-indigo-700 text-white';
+  const draftRef = useRef(draft);
+  draftRef.current = draft;
+
+  // Khoi phuc ban nhap & don trang thai tam khi chuyen phien chat
+  useEffect(() => {
+    setPendingFiles((prev) => {
+      prev.forEach((p) => p.previewUrl && URL.revokeObjectURL(p.previewUrl));
+      return [];
+    });
+    setShowSlashMenu(false);
+    setShowEmojiPicker(false);
+    setError('');
+    if (!editingMsg) {
+      setText(draftRef.current || '');
+    }
+  }, [session?.id]);
 
   useEffect(() => {
     if (editingMsg) {
@@ -101,7 +119,10 @@ export default function ChatComposer({
         return [];
       });
       setShowEmojiPicker(false);
+      setShowSlashMenu(false);
       inputRef.current?.focus();
+    } else {
+      setText(draftRef.current || '');
     }
   }, [editingMsg]);
 
@@ -195,8 +216,15 @@ export default function ChatComposer({
     }
   };
 
-  const handleTextChange = (val) => {
+  const updateComposerText = (val) => {
     setText(val);
+    if (!editingMsg && session?.id) {
+      onDraftChange?.(session.id, val);
+    }
+  };
+
+  const handleTextChange = (val) => {
+    updateComposerText(val);
     setError('');
     if (userRole === 'AGENT' && !editingMsg && val.startsWith('/')) {
       setShowSlashMenu(true);
@@ -209,7 +237,7 @@ export default function ChatComposer({
   };
 
   const applyQuickReply = (qr) => {
-    setText(qr.content);
+    updateComposerText(qr.content);
     setShowSlashMenu(false);
     inputRef.current?.focus();
   };
@@ -356,7 +384,7 @@ export default function ChatComposer({
           if (item.previewUrl) URL.revokeObjectURL(item.previewUrl);
         }
         setPendingFiles([]);
-        setText('');
+        updateComposerText('');
         onCancelReply?.();
       } catch (err) {
         setError(err.message);
@@ -372,7 +400,7 @@ export default function ChatComposer({
       replyToMsgId: replyingTo?.id || null,
       replyTo: replyPreview
     });
-    setText('');
+    updateComposerText('');
     setShowSlashMenu(false);
     onCancelReply?.();
   };
@@ -536,7 +564,7 @@ export default function ChatComposer({
                 key={em}
                 type="button"
                 onClick={() => {
-                  setText((prev) => prev + em);
+                  updateComposerText(text + em);
                   inputRef.current?.focus();
                 }}
                 className="h-9 rounded-lg hover:bg-slate-100 text-xl flex items-center justify-center transition"
