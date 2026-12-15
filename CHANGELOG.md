@@ -6,6 +6,12 @@ Các cập nhật mới nhất luôn được đặt ở trên cùng.
 
 ---
 
+## [2026-12-15] - Lưu bản nháp tin nhắn theo từng phiên (Per-session Draft)
+- Tạo tiện ích `frontend/src/utils/drafts.js` lưu trữ bản nháp theo từng `sessionId` tách biệt cho mỗi tài khoản (`livechat_drafts_<userId>` trên `localStorage`), giữ nguyên nội dung đang soạn kể cả khi đổi tab hoặc tải lại trang (`F5`).
+- Mở rộng hook `useLiveChat.js` quản lý state `draftsBySession` và hàm `setSessionDraft`; cập nhật `ChatComposer.jsx` tự động khôi phục bản nháp khi chuyển phiên, đồng bộ khi gõ/chọn Emoji/dùng mẫu câu `/`, không làm mất nháp khi bật chế độ chỉnh sửa tin nhắn (`editingMsg`), và tự xóa nháp sau khi gửi thành công.
+- Hiển thị nhãn `[Nháp]` cùng đoạn xem trước trên danh sách phiên & thanh tab không hoạt động của `AgentDashboardPage.jsx`, và trên danh sách phiên của `CustomerChatPage.jsx`.
+- Kiểm chứng build thành công toàn bộ Docker image (`vite build` + `dotnet publish`, `0` lỗi).
+
 ## [2026-12-14] - Bổ sung Ảnh nền khung chat dịu mắt, Avatar & Mục Thông tin cá nhân
 - Mở rộng bảng `users` trong PostgreSQL (`database/init.sql`, `backend/Program.cs`, `User.cs`) thêm 3 cột `avatar_data BYTEA`, `avatar_content_type VARCHAR(50)`, `avatar_updated_at TIMESTAMPTZ` theo cơ chế `ADD COLUMN IF NOT EXISTS` an toàn khi khởi động lại hoặc pull code mới.
 - Bổ sung REST API quản lý hồ sơ cá nhân trong `AuthController.cs` (`GET /api/users/{id}/avatar`, `POST /api/auth/avatar`, `DELETE /api/auth/avatar`, `PUT /api/auth/profile`, `POST /api/auth/change-password`), cập nhật `ConnectionManager` & `ChatDtoMapper` và thêm gói WebSocket `PROFILE_UPDATED` (`ChatPacket.cs`) đồng bộ Avatar/Tên real-time cho các phiên liên quan.
