@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Inbox, MessageSquare, CheckCircle2, X, Search, Star, Zap, FolderOpen, UploadCloud, ArrowRightLeft } from 'lucide-react';
+import { BellRing, MessageSquare, CheckCircle2, X, Search, Star, Zap, FolderOpen, UploadCloud, ArrowRightLeft, Layers, Bot } from 'lucide-react';
 import { quickRepliesApi, sessionsApi } from '../services/api';
 import { useLiveChat } from '../hooks/useLiveChat';
 import { DEPARTMENTS, getDepartmentInfo } from '../utils/departments';
@@ -29,6 +29,10 @@ export default function AgentDashboardPage({ user, token, onUserUpdated, onLogou
     toggleSimulateOffline,
     logs,
     unreadCounts,
+    notifications,
+    unreadNotificationCount,
+    markNotificationRead,
+    markAllNotificationsRead,
     draftsBySession,
     setSessionDraft,
     soundEnabled,
@@ -39,6 +43,7 @@ export default function AgentDashboardPage({ user, token, onUserUpdated, onLogou
     chatWallpaper,
     wallpaperId,
     setWallpaper,
+    refreshSessions,
     setActiveSessionId,
     notifyTyping,
     sendMessage,
@@ -51,8 +56,6 @@ export default function AgentDashboardPage({ user, token, onUserUpdated, onLogou
   // Ho tro nhan vien mo nhieu tab phien chat cung luc
   const [openTabIds, setOpenTabIds] = useState([]);
   const [selectedId, setSelectedId] = useState(null);
-  const [deptFilter, setDeptFilter] = useState(() => user?.department || 'ALL');
-  const [acceptingId, setAcceptingId] = useState(null);
   const [transferring, setTransferring] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const { showToast } = useToast();
@@ -77,16 +80,18 @@ export default function AgentDashboardPage({ user, token, onUserUpdated, onLogou
   const [droppedBatch, setDroppedBatch] = useState(null);
   const dragCounterRef = useRef(0);
 
-  const allWaitingSessions = sessions.filter((s) => s.status === 'WAITING');
-  const waitingSessions =
-    deptFilter === 'ALL'
-      ? allWaitingSessions
-      : allWaitingSessions.filter((s) => (s.department || 'DEV') === deptFilter);
-  const activeSessions = sessions.filter((s) => s.status === 'ACTIVE' && s.agentId === user.id);
+  // Phan nhom cac phien duoc Round-Robin phan cong cho nhan vien nay
+  const pendingReplySessions = sessions.filter(
+    (s) => s.status === 'ACTIVE' && s.agentId === user.id && s.botActive
+  );
+  const activeSessions = sessions.filter(
+    (s) => s.status === 'ACTIVE' && s.agentId === user.id && !s.botActive
+  );
   const closedSessions = sessions.filter((s) => s.status === 'CLOSED' && s.agentId === user.id);
 
   const renderDeptBadge = (code) => {
     const info = getDepartmentInfo(code);
+    if (!info) return null;
     return (
       <span
         className={`inline-flex items-center text-[10px] font-semibold px-1.5 py-0.5 rounded border shrink-0 ${info.badgeCls}`}
@@ -128,10 +133,28 @@ export default function AgentDashboardPage({ user, token, onUserUpdated, onLogou
     setJumpToMsgId(null);
   }, [selectedId, setActiveSessionId]);
 
-  const openSessionTab = (sessionId) => {
+  const openSessionTab = useCallback((sessionId) => {
+    if (!sessionId) return;
     setOpenTabIds((prev) => (prev.includes(sessionId) ? prev : [...prev, sessionId]));
     setSelectedId(sessionId);
-  };
+  }, []);
+
+  // Click vao thong bao tren nut Chuong -> danh dau da doc & mo thang doan chat tuong ung
+  const handleSelectNotification = useCallback(
+    async (notif) => {
+      if (!notif) return;
+      if (!notif.isRead) {
+        markNotificationRead(notif.id);
+      }
+      if (notif.sessionId) {
+        if (!sessions.some((s) => s.id === notif.sessionId)) {
+          await refreshSessions();
+        }
+        openSessionTab(notif.sessionId);
+      }
+    },
+    [markNotificationRead, openSessionTab, refreshSessions, sessions]
+  );
 
   const closeTabOnly = (e, sessionId) => {
     e.stopPropagation();
@@ -142,33 +165,17 @@ export default function AgentDashboardPage({ user, token, onUserUpdated, onLogou
     }
   };
 
-  const handleAccept = async (sessionId) => {
-    setErrorMsg('');
-    setAcceptingId(sessionId);
-    try {
-      const accepted = await sessionsApi.accept(sessionId);
-      setSessions((prev) => prev.map((s) => (s.id === accepted.id ? accepted : s)));
-      openSessionTab(accepted.id);
-      showToast(`Đã tiếp nhận phiên #${accepted.id} (${accepted.customerName})`, 'success');
-    } catch (err) {
-      setErrorMsg(err.message);
-      showToast(err.message, 'error', 4000);
-    } finally {
-      setAcceptingId(null);
-    }
-  };
-
   const handleTransferSession = async (sessionId, targetDept) => {
     if (!targetDept) return;
     setErrorMsg('');
     setTransferring(true);
     try {
       const updated = await sessionsApi.transfer(sessionId, targetDept);
-      setSessions((prev) => prev.map((s) => (s.id === updated.id ? updated : s)));
+      setSessions((prev) => prev.filter((s) => s.id !== updated.id));
       setOpenTabIds((prev) => prev.filter((id) => id !== sessionId));
       setSelectedId((prev) => (prev === sessionId ? null : prev));
       showToast(
-        `Đã chuyển phiên #${updated.id} sang bộ phận ${getDepartmentInfo(targetDept).shortLabel}`,
+        `Đã chuyển phiên #${updated.id} sang ${getDepartmentInfo(targetDept)?.shortLabel || targetDept} (${updated.agentName || 'nhân viên mới'})`,
         'info'
       );
     } catch (err) {
@@ -273,6 +280,10 @@ export default function AgentDashboardPage({ user, token, onUserUpdated, onLogou
         showLogs={showLogs}
         onToggleLogs={() => setShowLogs((v) => !v)}
         onOpenMonitor={() => setShowMonitor(true)}
+        notifications={notifications}
+        unreadNotificationCount={unreadNotificationCount}
+        onSelectNotification={handleSelectNotification}
+        onMarkAllNotificationsRead={markAllNotificationsRead}
         onLogout={onLogout}
       />
 
@@ -286,92 +297,81 @@ export default function AgentDashboardPage({ user, token, onUserUpdated, onLogou
       )}
 
       <div className="flex-1 flex min-h-0">
-        {/* Cot trai: Hang doi khach cho + Danh sach phien cua nhan vien */}
+        {/* Cot trai: Phien moi phan cong (cho tra loi) + Dang ho tro + Da dong */}
         <aside className="w-80 bg-white border-r border-slate-200 flex flex-col shrink-0 overflow-y-auto">
-          {/* Hang doi cho tiep nhan */}
+          {/* Nhom 1: Phien moi duoc Round-Robin phan cong, Chatbot dang tiep tam */}
           <div className="p-3 border-b border-slate-200">
             <div className="flex items-center justify-between mb-2">
               <span className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-amber-700">
-                <Inbox className="w-3.5 h-3.5" /> Hàng đợi chờ ({waitingSessions.length}/{allWaitingSessions.length})
+                <BellRing className="w-3.5 h-3.5" /> Mới phân công ({pendingReplySessions.length})
               </span>
             </div>
-            <div className="flex flex-wrap gap-1 mb-2.5">
-              {[
-                { code: 'ALL', label: 'Tất cả', count: allWaitingSessions.length },
-                ...DEPARTMENTS.map((d) => ({
-                  code: d.code,
-                  label: d.shortLabel,
-                  count: allWaitingSessions.filter((s) => (s.department || 'DEV') === d.code).length
-                }))
-              ].map((tab) => (
-                <button
-                  key={tab.code}
-                  type="button"
-                  onClick={() => setDeptFilter(tab.code)}
-                  className={`px-2 py-0.5 rounded-full text-[11px] font-medium border transition ${
-                    deptFilter === tab.code
-                      ? 'bg-indigo-600 text-white border-indigo-600'
-                      : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
-                  }`}
-                >
-                  {tab.label} ({tab.count})
-                </button>
-              ))}
-            </div>
-            {waitingSessions.length === 0 ? (
+            {pendingReplySessions.length === 0 ? (
               <div className="text-xs text-slate-400 py-2">
-                {allWaitingSessions.length === 0
-                  ? 'Không có khách hàng nào đang chờ.'
-                  : 'Không có khách chờ thuộc bộ phận đang lọc.'}
+                Chưa có phiên mới nào đang chờ bạn vào trả lời.
               </div>
             ) : (
               <div className="space-y-2">
-                {waitingSessions.map((s) => (
-                  <div
-                    key={s.id}
-                    className="p-2.5 rounded-xl border border-amber-200 bg-amber-50/60 space-y-2"
-                  >
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-2 min-w-0">
-                        <UserAvatar
-                          name={s.customerName}
-                          avatarUrl={s.customerAvatarUrl}
-                          size="xs"
-                          isOnline={s.customerOnline}
-                        />
-                        <span className="text-xs font-semibold text-slate-900 truncate">
-                          {s.customerName}
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        {renderDeptBadge(s.department)}
-                        <span className="text-[11px] text-slate-500">#{s.id}</span>
-                      </div>
-                    </div>
-                    {s.lastMessage && (
-                      <p className="text-xs text-slate-600 line-clamp-2">{s.lastMessage}</p>
-                    )}
+                {pendingReplySessions.map((s) => {
+                  const unread = unreadCounts[s.id] || 0;
+                  return (
                     <button
+                      key={s.id}
                       type="button"
-                      disabled={acceptingId === s.id}
-                      onClick={() => handleAccept(s.id)}
-                      className="w-full py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-medium transition disabled:opacity-50"
+                      onClick={() => openSessionTab(s.id)}
+                      className={`w-full text-left p-2.5 rounded-xl border transition space-y-1.5 ${
+                        selectedId === s.id
+                          ? 'border-indigo-500 bg-indigo-50/70 ring-1 ring-indigo-300'
+                          : 'border-amber-200 bg-amber-50/60 hover:bg-amber-50'
+                      }`}
                     >
-                      {acceptingId === s.id ? 'Đang tiếp nhận...' : 'Tiếp nhận phiên này'}
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <UserAvatar
+                            name={s.customerName}
+                            avatarUrl={s.customerAvatarUrl}
+                            size="xs"
+                            isOnline={s.customerOnline}
+                          />
+                          <span className="text-xs font-semibold text-slate-900 truncate">
+                            {s.customerName}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-1 shrink-0">
+                          {renderDeptBadge(s.department)}
+                          {unread > 0 && (
+                            <span className="px-1.5 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-bold">
+                              {unread}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                      {s.projectName && (
+                        <div className="text-[10px] font-medium text-indigo-700 bg-white border border-indigo-100 rounded px-1.5 py-0.5 inline-block max-w-full truncate">
+                          {s.projectName}
+                        </div>
+                      )}
+                      {s.lastMessage && (
+                        <p className="text-[11px] text-slate-600 line-clamp-2">{s.lastMessage}</p>
+                      )}
+                      <div className="text-[10px] font-medium text-amber-800 flex items-center justify-between">
+                        <span>Chatbot đang tiếp tạm</span>
+                        <span className="text-indigo-700">Bấm để vào trả lời →</span>
+                      </div>
                     </button>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>
 
-          {/* Phien dang phu trach */}
+          {/* Nhom 2: Phien dang ho tro truc tiep */}
           <div className="p-3 border-b border-slate-200">
             <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-emerald-700 mb-2">
-              <MessageSquare className="w-3.5 h-3.5" /> Đang phụ trách ({activeSessions.length})
+              <MessageSquare className="w-3.5 h-3.5" /> Đang hỗ trợ ({activeSessions.length})
             </div>
             {activeSessions.length === 0 ? (
-              <div className="text-xs text-slate-400 py-2">Chưa tiếp nhận phiên nào.</div>
+              <div className="text-xs text-slate-400 py-2">Chưa có phiên nào đang trao đổi trực tiếp.</div>
             ) : (
               <div className="space-y-1.5">
                 {activeSessions.map((s) => {
@@ -406,6 +406,11 @@ export default function AgentDashboardPage({ user, token, onUserUpdated, onLogou
                           </span>
                         )}
                       </div>
+                      {s.projectName && (
+                        <div className="text-[10px] font-medium text-indigo-700 mt-1 truncate">
+                          Dự án: {s.projectName}
+                        </div>
+                      )}
                       {draftsBySession[s.id]?.trim() ? (
                         <div className="text-[11px] text-slate-600 truncate mt-0.5">
                           <span className="text-rose-600 font-semibold">[Nháp]</span>{' '}
@@ -535,7 +540,7 @@ export default function AgentDashboardPage({ user, token, onUserUpdated, onLogou
                 Chưa chọn phiên chat nào
               </p>
               <p className="text-xs">
-                Hãy bấm &ldquo;Tiếp nhận phiên này&rdquo; ở hàng đợi hoặc chọn một phiên đang phụ trách ở cột trái.
+                Hãy bấm vào nút <strong>Thông báo</strong> trên góc phải hoặc chọn một phiên được phân công ở cột trái để bắt đầu trả lời khách hàng.
               </p>
             </div>
           ) : (
@@ -554,6 +559,12 @@ export default function AgentDashboardPage({ user, token, onUserUpdated, onLogou
                         Khách hàng: {activeSession.customerName}
                       </span>
                       {renderDeptBadge(activeSession.department)}
+                      {activeSession.projectName && (
+                        <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded border bg-slate-100 text-slate-700 border-slate-200">
+                          <Layers className="w-3 h-3 text-indigo-600" />
+                          {activeSession.projectName}
+                        </span>
+                      )}
                       <span className="text-xs text-slate-400">#{activeSession.id}</span>
                     </div>
                     <div className="text-xs text-slate-500 mt-0.5">
@@ -641,6 +652,15 @@ export default function AgentDashboardPage({ user, token, onUserUpdated, onLogou
                   )}
                 </div>
               </div>
+
+              {activeSession.status === 'ACTIVE' && activeSession.botActive && (
+                <div className="px-4 py-2 bg-amber-50 border-b border-amber-200 text-xs text-amber-800 flex items-center gap-2">
+                  <Bot className="w-4 h-4 text-amber-600 shrink-0" />
+                  <span>
+                    Chatbot đang hỗ trợ tạm khách hàng. Hãy gửi tin nhắn đầu tiên để tiếp quản cuộc trò chuyện và dừng Chatbot.
+                  </span>
+                </div>
+              )}
 
               {showSearch && (
                 <ChatSearchBar

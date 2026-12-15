@@ -28,8 +28,11 @@ public static class PacketTypes
     public const string SyncResponse = "SYNC_RESPONSE";
     public const string SessionCreated = "SESSION_CREATED";
     public const string SessionAccepted = "SESSION_ACCEPTED";
+    public const string SessionAssigned = "SESSION_ASSIGNED";
+    public const string SessionUpdated = "SESSION_UPDATED";
     public const string SessionClosed = "SESSION_CLOSED";
     public const string SessionTransferred = "SESSION_TRANSFERRED";
+    public const string NotificationNew = "NOTIFICATION_NEW";
     public const string PresenceUpdate = "PRESENCE_UPDATE";
     public const string Typing = "TYPING";
     public const string MsgRead = "MSG_READ";

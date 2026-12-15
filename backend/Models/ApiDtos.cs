@@ -42,11 +42,43 @@ public record AuthResponse(
 
 public record CreateSessionRequest(
     string? InitialMessage,
-    string? Department = null
+    string? Department = null,
+    string? ProjectName = null
+);
+
+public record AssignSessionRequest(
+    [Required] string Department,
+    string? ProjectName = null
+);
+
+public record UpdateSessionProjectRequest(
+    [Required, MaxLength(120)] string ProjectName
 );
 
 public record TransferSessionRequest(
     [Required] string Department
+);
+
+public record NotificationDto(
+    long Id,
+    long? SessionId,
+    string Type,
+    string Title,
+    string Body,
+    bool IsRead,
+    DateTime CreatedAt
+);
+
+public record NotificationListResponse(
+    int UnreadCount,
+    List<NotificationDto> Items
+);
+
+public record CustomerProjectDto(
+    long Id,
+    string Name,
+    string StatusLabel,
+    string? Summary
 );
 
 public record RateSessionRequest(
@@ -110,7 +142,9 @@ public record SessionDto(
     string? RatingComment = null,
     string? CustomerAvatarUrl = null,
     string? AgentAvatarUrl = null,
-    string Department = "DEV"
+    string? Department = null,
+    string? ProjectName = null,
+    bool BotActive = true
 );
 
 public record MessageDto(

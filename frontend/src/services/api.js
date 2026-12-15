@@ -121,10 +121,20 @@ export const authApi = {
 
 export const sessionsApi = {
   list: () => request('/api/sessions'),
-  create: (initialMessage, department = 'DEV') =>
+  create: (initialMessage = null, department = null, projectName = null) =>
     request('/api/sessions', {
       method: 'POST',
-      body: JSON.stringify({ initialMessage, department })
+      body: JSON.stringify({ initialMessage, department, projectName })
+    }),
+  assign: (sessionId, department, projectName = null) =>
+    request(`/api/sessions/${sessionId}/assign`, {
+      method: 'POST',
+      body: JSON.stringify({ department, projectName })
+    }),
+  updateProject: (sessionId, projectName) =>
+    request(`/api/sessions/${sessionId}/project`, {
+      method: 'POST',
+      body: JSON.stringify({ projectName })
     }),
   accept: (sessionId) =>
     request(`/api/sessions/${sessionId}/accept`, {
@@ -175,4 +185,20 @@ export const quickRepliesApi = {
 
 export const monitorApi = {
   getConnections: () => request('/api/monitor/connections')
+};
+
+export const notificationsApi = {
+  list: (limit = 30) => request(`/api/notifications?limit=${limit}`),
+  markRead: (id) =>
+    request(`/api/notifications/${id}/read`, {
+      method: 'POST'
+    }),
+  markAllRead: () =>
+    request('/api/notifications/read-all', {
+      method: 'POST'
+    })
+};
+
+export const projectsApi = {
+  mine: () => request('/api/projects/mine')
 };

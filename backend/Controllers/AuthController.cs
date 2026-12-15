@@ -45,21 +45,19 @@ public class AuthController : ControllerBase
             return Conflict(new { message = "Tên đăng nhập đã tồn tại." });
         }
 
-        var normalizedRole = string.Equals(request.Role, UserRoles.Agent, StringComparison.OrdinalIgnoreCase)
-            ? UserRoles.Agent
-            : UserRoles.Customer;
-
-        var normalizedDepartment = normalizedRole == UserRoles.Agent
-            ? SupportDepartments.Normalize(request.Department)
-            : null;
+        // Khoa khong cho tu dang ky tai khoan Nhan vien (doi ngu 7 nhan vien duoc cap co dinh)
+        if (string.Equals(request.Role, UserRoles.Agent, StringComparison.OrdinalIgnoreCase))
+        {
+            return BadRequest(new { message = "Tài khoản nhân viên được cấp cố định, chỉ hỗ trợ đăng ký tài khoản Khách hàng." });
+        }
 
         var user = new User
         {
             Username = username,
             PasswordHash = BCrypt.Net.BCrypt.HashPassword(request.Password),
             FullName = request.FullName.Trim(),
-            Role = normalizedRole,
-            Department = normalizedDepartment,
+            Role = UserRoles.Customer,
+            Department = null,
             IsOnline = false,
             CreatedAt = DateTime.UtcNow
         };

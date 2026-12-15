@@ -7,7 +7,7 @@ CREATE TABLE IF NOT EXISTS users (
     password_hash VARCHAR(255) NOT NULL,
     full_name VARCHAR(100) NOT NULL,
     role VARCHAR(20) NOT NULL CHECK (role IN ('CUSTOMER', 'AGENT')),
-    department VARCHAR(20) CHECK (department IS NULL OR department IN ('DEV', 'BA', 'PM')),
+    department VARCHAR(20) CHECK (department IS NULL OR department IN ('DEV', 'BA', 'PM', 'QA')),
     is_online BOOLEAN NOT NULL DEFAULT FALSE,
     avatar_data BYTEA,
     avatar_content_type VARCHAR(50),
@@ -20,7 +20,9 @@ CREATE TABLE IF NOT EXISTS chat_sessions (
     customer_id BIGINT NOT NULL REFERENCES users(id),
     agent_id BIGINT REFERENCES users(id),
     status VARCHAR(20) NOT NULL CHECK (status IN ('WAITING', 'ACTIVE', 'CLOSED')),
-    department VARCHAR(20) NOT NULL DEFAULT 'DEV' CHECK (department IN ('DEV', 'BA', 'PM')),
+    department VARCHAR(20) CHECK (department IS NULL OR department IN ('DEV', 'BA', 'PM', 'QA')),
+    project_name VARCHAR(120),
+    bot_active BOOLEAN NOT NULL DEFAULT TRUE,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     closed_at TIMESTAMPTZ,
     rating SMALLINT CHECK (rating IS NULL OR (rating BETWEEN 1 AND 5)),
@@ -77,13 +79,38 @@ CREATE TABLE IF NOT EXISTS quick_replies (
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+-- Bang luu thong bao cho Nhan vien (phan cong phien moi, chuyen bo phan)
+CREATE TABLE IF NOT EXISTS notifications (
+    id BIGSERIAL PRIMARY KEY,
+    user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    session_id BIGINT REFERENCES chat_sessions(id) ON DELETE CASCADE,
+    type VARCHAR(30) NOT NULL DEFAULT 'SESSION_ASSIGNED',
+    title VARCHAR(150) NOT NULL,
+    body TEXT NOT NULL,
+    is_read BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Bang luu du an cua tung khach hang (gan cung theo customer_id de khong lo thong tin)
+CREATE TABLE IF NOT EXISTS customer_projects (
+    id BIGSERIAL PRIMARY KEY,
+    customer_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    name VARCHAR(120) NOT NULL,
+    status_label VARCHAR(60) NOT NULL,
+    summary VARCHAR(255),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
 -- Nang cap an toan cho Database da ton tai tu phien ban truoc
 ALTER TABLE users ADD COLUMN IF NOT EXISTS department VARCHAR(20);
 ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_data BYTEA;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_content_type VARCHAR(50);
 ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_updated_at TIMESTAMPTZ;
 
-ALTER TABLE chat_sessions ADD COLUMN IF NOT EXISTS department VARCHAR(20) NOT NULL DEFAULT 'DEV';
+ALTER TABLE chat_sessions ADD COLUMN IF NOT EXISTS department VARCHAR(20);
+ALTER TABLE chat_sessions ALTER COLUMN department DROP NOT NULL;
+ALTER TABLE chat_sessions ADD COLUMN IF NOT EXISTS project_name VARCHAR(120);
+ALTER TABLE chat_sessions ADD COLUMN IF NOT EXISTS bot_active BOOLEAN NOT NULL DEFAULT TRUE;
 ALTER TABLE chat_sessions ADD COLUMN IF NOT EXISTS rating SMALLINT;
 ALTER TABLE chat_sessions ADD COLUMN IF NOT EXISTS rating_comment TEXT;
 
@@ -117,6 +144,34 @@ BEGIN
         ADD CONSTRAINT chk_messages_msg_type CHECK (msg_type IN ('TEXT', 'SYSTEM', 'IMAGE', 'FILE', 'VOICE'));
 END $$;
 
+-- Cap nhat CHECK constraint cho department (ho tro them QA va cho phep NULL tren chat_sessions)
+DO $$
+DECLARE
+    c_name TEXT;
+BEGIN
+    FOR c_name IN
+        SELECT conname FROM pg_constraint
+        WHERE conrelid = 'users'::regclass
+          AND contype = 'c'
+          AND pg_get_constraintdef(oid) ILIKE '%department%'
+    LOOP
+        EXECUTE format('ALTER TABLE users DROP CONSTRAINT %I', c_name);
+    END LOOP;
+    ALTER TABLE users
+        ADD CONSTRAINT chk_users_department CHECK (department IS NULL OR department IN ('DEV', 'BA', 'PM', 'QA'));
+
+    FOR c_name IN
+        SELECT conname FROM pg_constraint
+        WHERE conrelid = 'chat_sessions'::regclass
+          AND contype = 'c'
+          AND pg_get_constraintdef(oid) ILIKE '%department%'
+    LOOP
+        EXECUTE format('ALTER TABLE chat_sessions DROP CONSTRAINT %I', c_name);
+    END LOOP;
+    ALTER TABLE chat_sessions
+        ADD CONSTRAINT chk_chat_sessions_department CHECK (department IS NULL OR department IN ('DEV', 'BA', 'PM', 'QA'));
+END $$;
+
 -- Index ho tro truy van lich su va dong bo tin nhan bi lo (id > lastServerMsgId)
 CREATE INDEX IF NOT EXISTS idx_messages_session_id ON messages(session_id, id);
 
@@ -130,3 +185,9 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_message_reactions_unique
 
 CREATE INDEX IF NOT EXISTS idx_attachments_session_id
     ON attachments(session_id);
+
+CREATE INDEX IF NOT EXISTS idx_notifications_user_created
+    ON notifications(user_id, is_read, created_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_customer_projects_customer_id
+    ON customer_projects(customer_id);

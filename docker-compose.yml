@@ -31,6 +31,8 @@ services:
       Jwt__Secret: "LiveChatLTMMT_SuperSecretKey_2026_ChangeInProduction!"
       Jwt__Issuer: "LiveChat.Api"
       Jwt__Audience: "LiveChat.Client"
+      GROQ_API_KEY: "${GROQ_API_KEY:-}"
+      GROQ_MODEL: "${GROQ_MODEL:-llama-3.3-70b-versatile}"
     ports:
       - "8088:8080"
 

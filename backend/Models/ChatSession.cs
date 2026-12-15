@@ -24,10 +24,16 @@ public class ChatSession
     [Column("status")]
     public string Status { get; set; } = SessionStatuses.Waiting;
 
-    [Required]
     [MaxLength(20)]
     [Column("department")]
-    public string Department { get; set; } = SupportDepartments.Dev;
+    public string? Department { get; set; }
+
+    [MaxLength(120)]
+    [Column("project_name")]
+    public string? ProjectName { get; set; }
+
+    [Column("bot_active")]
+    public bool BotActive { get; set; } = true;
 
     [Column("created_at")]
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
@@ -60,24 +66,50 @@ public static class SupportDepartments
     public const string Dev = "DEV";
     public const string Ba = "BA";
     public const string Pm = "PM";
+    public const string Qa = "QA";
 
-    public static string Normalize(string? department)
+    public static string? TryNormalize(string? department)
     {
-        if (string.IsNullOrWhiteSpace(department)) return Dev;
+        if (string.IsNullOrWhiteSpace(department)) return null;
         return department.Trim().ToUpperInvariant() switch
         {
             Dev => Dev,
             Ba => Ba,
             Pm => Pm,
-            _ => Dev
+            Qa => Qa,
+            _ => null
         };
     }
 
-    public static string GetDisplayName(string? department) => Normalize(department) switch
+    public static string Normalize(string? department) => TryNormalize(department) ?? Dev;
+
+    public static string GetDisplayName(string? department) => TryNormalize(department) switch
     {
-        Dev => "Kỹ thuật (Dev - Báo lỗi/Bug)",
+        Dev => "Kỹ thuật (Dev - Sửa lỗi/Hệ thống)",
         Ba => "Phân tích nghiệp vụ (BA - Tính năng)",
         Pm => "Quản lý dự án (PM - Báo giá & Tiến độ)",
-        _ => "Kỹ thuật (Dev)"
+        Qa => "Kiểm thử chất lượng (QA - Báo lỗi/UAT)",
+        _ => "Chưa chọn phòng ban"
     };
+}
+
+/// <summary>
+/// Danh sach du an mau cua khach hang trong mo hinh cong ty IT Outsource
+/// </summary>
+public static class SupportProjects
+{
+    public static readonly string[] DefaultProjects =
+    {
+        "Web E-Commerce (Bán hàng)",
+        "App Mobile (iOS / Android)",
+        "Hệ thống CRM / Quản trị nội bộ",
+        "Dự án mới / Tư vấn làm Web-App"
+    };
+
+    public static string? Normalize(string? projectName)
+    {
+        if (string.IsNullOrWhiteSpace(projectName)) return null;
+        var trimmed = projectName.Trim();
+        return trimmed.Length > 120 ? trimmed[..120] : trimmed;
+    }
 }

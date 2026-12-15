@@ -13,6 +13,7 @@ import {
 import { CHAT_THEMES, CHAT_WALLPAPERS } from '../utils/theme';
 import { getDepartmentInfo } from '../utils/departments';
 import UserAvatar from './UserAvatar';
+import NotificationBell from './NotificationBell';
 
 /**
  * Thanh trang thai ket noi WebSocket, nut mo Thong tin ca nhan, Chu de/Anh nen, Am bao va Nhat ky goi tin
@@ -33,6 +34,10 @@ export default function ConnectionStatusBar({
   showLogs,
   onToggleLogs,
   onOpenMonitor,
+  notifications = [],
+  unreadNotificationCount = 0,
+  onSelectNotification,
+  onMarkAllNotificationsRead,
   onLogout
 }) {
   const [showThemeMenu, setShowThemeMenu] = useState(false);
@@ -91,7 +96,7 @@ export default function ConnectionStatusBar({
             <span className="text-[11px] font-normal px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700">
               {user.role === 'AGENT' ? 'Nhân viên' : 'Khách hàng'}
             </span>
-            {user.role === 'AGENT' && user.department && (
+            {user.role === 'AGENT' && user.department && getDepartmentInfo(user.department) && (
               <span
                 className={`text-[11px] font-semibold px-1.5 py-0.5 rounded border ${
                   getDepartmentInfo(user.department).badgeCls
@@ -129,6 +134,15 @@ export default function ConnectionStatusBar({
         >
           {simulatedOffline ? 'Kết nối lại mạng' : 'Giả lập rớt mạng'}
         </button>
+
+        {user.role === 'AGENT' && (
+          <NotificationBell
+            notifications={notifications}
+            unreadCount={unreadNotificationCount}
+            onSelectNotification={onSelectNotification}
+            onMarkAllRead={onMarkAllNotificationsRead}
+          />
+        )}
 
         {user.role === 'AGENT' && onOpenMonitor && (
           <button

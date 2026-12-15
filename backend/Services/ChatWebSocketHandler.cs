@@ -418,13 +418,59 @@ public class ChatWebSocketHandler
             await _connectionManager.SendToUserAsync(session.AgentId.Value, outbound);
         }
 
-        // Neu phien dang WAITING (chua co nhan vien nhan) va Khach hang gui tin TEXT -> Auto-Reply Bot tra loi ngay
-        if (session.Status == SessionStatuses.Waiting && conn.Role == UserRoles.Customer && msgType == MessageTypes.Text)
+        // Khi Nhan vien gui tin nhan dau tien trong phien -> tu dong dung Auto-Reply Bot (bot_active = false)
+        if (conn.Role == UserRoles.Agent && session.AgentId == conn.UserId && session.BotActive)
+        {
+            session.BotActive = false;
+            await db.SaveChangesAsync();
+
+            var botStoppedPacket = new ChatPacket
+            {
+                Type = PacketTypes.SessionUpdated,
+                SessionId = session.Id,
+                SenderId = conn.UserId,
+                SenderName = conn.FullName,
+                Timestamp = DateTime.UtcNow,
+                Payload = JsonSerializer.SerializeToElement(new
+                {
+                    sessionId = session.Id,
+                    botActive = false,
+                    status = session.Status
+                }, JsonOptions)
+            };
+
+            await _connectionManager.SendToUserAsync(session.CustomerId, botStoppedPacket);
+            await _connectionManager.SendToUserAsync(conn.UserId, botStoppedPacket);
+        }
+
+        // Neu Chatbot van dang hoat dong (bot_active = true, ke ca khi da phan cong nhung nhan vien chua nhan tin dau tien)
+        if (session.BotActive && conn.Role == UserRoles.Customer && msgType == MessageTypes.Text)
         {
             var botUser = await db.Users.FirstOrDefaultAsync(u => u.Username == AutoReplyBotService.BotUsername);
             if (botUser != null)
             {
-                var replyText = _botService.GenerateReply(content, session.Department);
+                var customerProjects = await db.CustomerProjects
+                    .AsNoTracking()
+                    .Where(p => p.CustomerId == session.CustomerId)
+                    .OrderBy(p => p.Id)
+                    .ToListAsync();
+
+                var recentMsgs = await db.Messages
+                    .AsNoTracking()
+                    .Include(m => m.Sender)
+                    .Where(m => m.SessionId == session.Id)
+                    .OrderByDescending(m => m.Id)
+                    .Take(6)
+                    .OrderBy(m => m.Id)
+                    .ToListAsync();
+
+                var replyText = await _botService.GenerateReplyAsync(
+                    content,
+                    session.Department,
+                    session.ProjectName,
+                    customerProjects,
+                    recentMsgs);
+
                 var botMsg = new Message
                 {
                     SessionId = session.Id,
@@ -451,6 +497,11 @@ public class ChatWebSocketHandler
                 };
 
                 await _connectionManager.SendToUserAsync(session.CustomerId, botOutbound);
+                // Dong bo ca tin nhan Bot cho nhan vien duoc phan cong de nam ro ngu canh
+                if (session.AgentId.HasValue && session.AgentId.Value != session.CustomerId)
+                {
+                    await _connectionManager.SendToUserAsync(session.AgentId.Value, botOutbound);
+                }
             }
         }
     }
