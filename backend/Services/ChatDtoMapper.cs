@@ -9,6 +9,24 @@ namespace LiveChat.Api.Services;
 /// </summary>
 public static class ChatDtoMapper
 {
+    public static string? BuildAvatarUrl(long userId, DateTime? avatarUpdatedAt)
+    {
+        if (!avatarUpdatedAt.HasValue) return null;
+        var ver = new DateTimeOffset(DateTime.SpecifyKind(avatarUpdatedAt.Value, DateTimeKind.Utc)).ToUnixTimeMilliseconds();
+        return $"/api/users/{userId}/avatar?v={ver}";
+    }
+
+    public static UserDto ToUserDto(User user) => new(
+        user.Id,
+        user.Username,
+        user.FullName,
+        user.Role,
+        user.IsOnline,
+        BuildAvatarUrl(user.Id, user.AvatarUpdatedAt),
+        user.CreatedAt,
+        user.Department
+    );
+
     public static AttachmentDto ToAttachmentDto(Attachment a) => new(
         a.Id,
         a.FileName,
@@ -56,13 +74,17 @@ public static class ChatDtoMapper
         Message m,
         List<ReactionDto>? reactions = null,
         string? overrideSenderName = null,
-        string? overrideSenderRole = null)
+        string? overrideSenderRole = null,
+        string? overrideSenderAvatarUrl = null)
     {
         var senderName = overrideSenderName ?? m.Sender?.FullName ?? "System";
         var senderRole = overrideSenderRole ??
                          (m.Sender != null && m.Sender.Username == AutoReplyBotService.BotUsername
                              ? "BOT"
                              : (m.Sender?.Role ?? UserRoles.Customer));
+        var senderAvatarUrl = senderRole == "BOT"
+            ? null
+            : (overrideSenderAvatarUrl ?? BuildAvatarUrl(m.SenderId, m.Sender?.AvatarUpdatedAt));
 
         return new MessageDto(
             m.Id,
@@ -80,7 +102,8 @@ public static class ChatDtoMapper
             m.EditedAt,
             !m.IsRecalled && m.Attachment != null ? ToAttachmentDto(m.Attachment) : null,
             reactions ?? new List<ReactionDto>(),
-            !m.IsRecalled && m.IsPinned
+            !m.IsRecalled && m.IsPinned,
+            senderAvatarUrl
         );
     }
 

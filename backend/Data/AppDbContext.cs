@@ -18,6 +18,8 @@ public class AppDbContext : DbContext
     public DbSet<Attachment> Attachments => Set<Attachment>();
     public DbSet<MessageReaction> MessageReactions => Set<MessageReaction>();
     public DbSet<QuickReply> QuickReplies => Set<QuickReply>();
+    public DbSet<Notification> Notifications => Set<Notification>();
+    public DbSet<CustomerProject> CustomerProjects => Set<CustomerProject>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -26,7 +28,11 @@ public class AppDbContext : DbContext
         modelBuilder.Entity<User>(entity =>
         {
             entity.HasIndex(u => u.Username).IsUnique();
-            entity.ToTable(t => t.HasCheckConstraint("chk_users_role", "role IN ('CUSTOMER', 'AGENT')"));
+            entity.ToTable(t =>
+            {
+                t.HasCheckConstraint("chk_users_role", "role IN ('CUSTOMER', 'AGENT')");
+                t.HasCheckConstraint("chk_users_department", "department IS NULL OR department IN ('DEV', 'BA', 'PM', 'QA')");
+            });
         });
 
         modelBuilder.Entity<ChatSession>(entity =>
@@ -34,6 +40,7 @@ public class AppDbContext : DbContext
             entity.ToTable(t =>
             {
                 t.HasCheckConstraint("chk_chat_sessions_status", "status IN ('WAITING', 'ACTIVE', 'CLOSED')");
+                t.HasCheckConstraint("chk_chat_sessions_department", "department IS NULL OR department IN ('DEV', 'BA', 'PM', 'QA')");
                 t.HasCheckConstraint("chk_chat_sessions_rating", "rating IS NULL OR (rating BETWEEN 1 AND 5)");
             });
             entity.HasOne(s => s.Customer)
@@ -122,6 +129,33 @@ public class AppDbContext : DbContext
                 .WithMany()
                 .HasForeignKey(q => q.CreatedBy)
                 .OnDelete(DeleteBehavior.SetNull);
+        });
+
+        modelBuilder.Entity<Notification>(entity =>
+        {
+            entity.HasIndex(n => new { n.UserId, n.IsRead, n.CreatedAt })
+                .HasDatabaseName("idx_notifications_user_created");
+
+            entity.HasOne(n => n.User)
+                .WithMany()
+                .HasForeignKey(n => n.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasOne(n => n.Session)
+                .WithMany()
+                .HasForeignKey(n => n.SessionId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<CustomerProject>(entity =>
+        {
+            entity.HasIndex(p => p.CustomerId)
+                .HasDatabaseName("idx_customer_projects_customer_id");
+
+            entity.HasOne(p => p.Customer)
+                .WithMany()
+                .HasForeignKey(p => p.CustomerId)
+                .OnDelete(DeleteBehavior.Cascade);
         });
     }
 }

@@ -1,12 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { sessionsApi } from '../services/api';
+import { notificationsApi, sessionsApi } from '../services/api';
 import { LiveChatWsClient } from '../services/wsClient';
 import { getSoundEnabled, playNotificationSound, setSoundEnabled } from '../utils/sound';
+import { loadUserDrafts, saveUserDrafts } from '../utils/drafts';
+import { useToast } from '../context/ToastContext';
 import {
   CHAT_THEMES,
+  CHAT_WALLPAPERS,
   clearLegacyDarkMode,
   getStoredThemeId,
-  setStoredThemeId
+  getStoredWallpaperId,
+  setStoredThemeId,
+  setStoredWallpaperId
 } from '../utils/theme';
 
 const STATUS_RANK = { PENDING: 0, SENT: 1, DELIVERED: 2, READ: 3 };
@@ -59,7 +64,7 @@ function mergeSessionMessages(currentList = [], incomingList = [], outboxList = 
  * Custom hook quan ly chung trang thai phien chat, tin nhan, WebSocket,
  * Outbox, Reconnect Sync, Typing, Thu hoi/Sua/Reaction, Am thanh & Badge tieu de tab
  */
-export function useLiveChat(user, token) {
+export function useLiveChat(user, token, onSelfProfileUpdated) {
   const [sessions, setSessions] = useState([]);
   const [messagesBySession, setMessagesBySession] = useState({});
   const [typingBySession, setTypingBySession] = useState({});
@@ -68,30 +73,50 @@ export function useLiveChat(user, token) {
   const [simulatedOffline, setSimulatedOffline] = useState(false);
   const [logs, setLogs] = useState([]);
   const [unreadCounts, setUnreadCounts] = useState({});
+  const [notifications, setNotifications] = useState([]);
+  const [unreadNotificationCount, setUnreadNotificationCount] = useState(0);
+  const [draftsBySession, setDraftsBySession] = useState(() => loadUserDrafts(user?.id));
   const [soundEnabled, setSoundEnabledState] = useState(() => getSoundEnabled());
   const [chatThemeId, setChatThemeIdState] = useState(() => getStoredThemeId());
+  const [wallpaperId, setWallpaperIdState] = useState(() => getStoredWallpaperId());
+
+  const userRef = useRef(user);
+  const tokenRef = useRef(token);
+  const onSelfProfileUpdatedRef = useRef(onSelfProfileUpdated);
+  userRef.current = user;
+  tokenRef.current = token;
+  onSelfProfileUpdatedRef.current = onSelfProfileUpdated;
 
   useEffect(() => {
     clearLegacyDarkMode();
   }, []);
 
+  useEffect(() => {
+    setDraftsBySession(loadUserDrafts(user?.id));
+  }, [user?.id]);
+
+  const { showToast } = useToast();
+  const showToastRef = useRef(showToast);
+  showToastRef.current = showToast;
+
   const wsClientRef = useRef(null);
   const activeSessionIdRef = useRef(null);
+  const hasConnectedOnceRef = useRef(false);
+  const prevWsStatusRef = useRef('DISCONNECTED');
   const typingClearTimersRef = useRef({});
   const localTypingStopTimerRef = useRef({});
   const lastTypingSentAtRef = useRef({});
 
-  // Cap nhat so tin chua doc / phien cho tren tieu de tab trinh duyet
+  // Cap nhat so tin chua doc / thong bao chua doc tren tieu de tab trinh duyet
   useEffect(() => {
     const unreadSum = Object.values(unreadCounts).reduce((sum, n) => sum + (n || 0), 0);
-    const waitingCount =
-      user?.role === 'AGENT' ? sessions.filter((s) => s.status === 'WAITING').length : 0;
-    const total = unreadSum + waitingCount;
-    document.title = total > 0 ? `(${total}) Live Chat Support` : 'Live Chat Support';
+    const notifSum = user?.role === 'AGENT' ? unreadNotificationCount : 0;
+    const total = unreadSum + notifSum;
+    document.title = total > 0 ? `(${total}) IT Outsource Support` : 'IT Outsource Support';
     return () => {
-      document.title = 'Live Chat Support';
+      document.title = 'IT Outsource Support';
     };
-  }, [unreadCounts, sessions, user?.role]);
+  }, [unreadCounts, unreadNotificationCount, user?.role]);
 
   const markLatestAsRead = useCallback(
     (sessionId, msgs) => {
@@ -162,13 +187,34 @@ export function useLiveChat(user, token) {
     }
   }, []);
 
+  const refreshNotifications = useCallback(async () => {
+    if (userRef.current?.role !== 'AGENT') return;
+    try {
+      const data = await notificationsApi.list(30);
+      setNotifications(data?.items || []);
+      setUnreadNotificationCount(data?.unreadCount || 0);
+    } catch {
+      // Bo qua neu tam mat ket noi
+    }
+  }, []);
+
   useEffect(() => {
-    if (!user || !token) return;
+    const currentUser = userRef.current;
+    const currentToken = tokenRef.current;
+    if (!currentUser || !currentToken) return;
 
     const client = new LiveChatWsClient({
-      user,
-      token,
+      user: currentUser,
+      token: currentToken,
       onStatusChange: (status, meta) => {
+        const prevStatus = prevWsStatusRef.current;
+        prevWsStatusRef.current = status;
+        if (status === 'CONNECTED') {
+          if (hasConnectedOnceRef.current && prevStatus !== 'CONNECTED') {
+            showToastRef.current?.('Đã kết nối lại máy chủ thành công', 'success');
+          }
+          hasConnectedOnceRef.current = true;
+        }
         setWsStatus(status);
         setWsMeta(meta);
       },
@@ -391,8 +437,14 @@ export function useLiveChat(user, token) {
           case 'SESSION_CREATED': {
             const created = packet.payload;
             if (!created) return;
-            if (user.role === 'AGENT') {
+            if (userRef.current?.role === 'AGENT') {
+              const deptCode = created.department || 'DEV';
               playNotificationSound('session');
+              showToastRef.current?.(
+                `[${deptCode}] Khách hàng ${created.customerName} vừa vào hàng đợi (#${created.id})`,
+                'info',
+                4000
+              );
             }
             setSessions((prev) => {
               if (prev.some((s) => s.id === created.id)) return prev;
@@ -402,22 +454,106 @@ export function useLiveChat(user, token) {
           }
 
           case 'SESSION_ACCEPTED':
+          case 'SESSION_ASSIGNED':
+          case 'SESSION_TRANSFERRED':
           case 'SESSION_CLOSED': {
             const updatedSession = packet.payload?.session;
             const sysMsg = packet.payload?.systemMessage;
+            const botMsg = packet.payload?.botMessage;
+
+            if (packet.type === 'SESSION_ASSIGNED' && updatedSession) {
+              if (userRef.current?.role === 'CUSTOMER') {
+                showToastRef.current?.(
+                  `Đã phân công ${updatedSession.agentName || 'nhân viên'} (${updatedSession.department || ''}) hỗ trợ phiên #${updatedSession.id}`,
+                  'success',
+                  4200
+                );
+              }
+            }
+            if (
+              packet.type === 'SESSION_ACCEPTED' &&
+              updatedSession &&
+              userRef.current?.role === 'CUSTOMER'
+            ) {
+              showToastRef.current?.(
+                `Nhân viên ${updatedSession.agentName || 'hỗ trợ'} đã tiếp nhận phiên #${updatedSession.id}`,
+                'success',
+                4000
+              );
+            }
+            if (packet.type === 'SESSION_TRANSFERRED' && updatedSession) {
+              const deptCode = updatedSession.department || 'DEV';
+              if (userRef.current?.role === 'CUSTOMER') {
+                showToastRef.current?.(
+                  `Phiên #${updatedSession.id} đã chuyển sang ${deptCode} (${updatedSession.agentName || 'nhân viên mới'})`,
+                  'info',
+                  4000
+                );
+              }
+            }
+
             if (updatedSession) {
               setSessions((prev) => {
+                // Neu la AGENT va phien vua chuyen sang nguoi khac -> go khoi danh sach phien cua minh
+                if (
+                  userRef.current?.role === 'AGENT' &&
+                  updatedSession.agentId &&
+                  updatedSession.agentId !== userRef.current.id
+                ) {
+                  return prev.filter((s) => s.id !== updatedSession.id);
+                }
                 const exists = prev.some((s) => s.id === updatedSession.id);
                 if (!exists) return [updatedSession, ...prev];
                 return prev.map((s) => (s.id === updatedSession.id ? updatedSession : s));
               });
             }
-            if (sysMsg) {
+
+            const incomingExtras = [sysMsg, botMsg].filter(Boolean);
+            if (incomingExtras.length > 0) {
+              const sid = incomingExtras[0].sessionId;
               setMessagesBySession((prev) => ({
                 ...prev,
-                [sysMsg.sessionId]: mergeSessionMessages(prev[sysMsg.sessionId], [sysMsg], [])
+                [sid]: mergeSessionMessages(prev[sid], incomingExtras, [])
               }));
             }
+            break;
+          }
+
+          case 'SESSION_UPDATED': {
+            const payload = packet.payload || {};
+            if (payload.session) {
+              const updatedSession = payload.session;
+              setSessions((prev) => {
+                const exists = prev.some((s) => s.id === updatedSession.id);
+                if (!exists) return [updatedSession, ...prev];
+                return prev.map((s) => (s.id === updatedSession.id ? updatedSession : s));
+              });
+            } else if (payload.sessionId) {
+              setSessions((prev) =>
+                prev.map((s) =>
+                  s.id === payload.sessionId
+                    ? {
+                        ...s,
+                        ...(typeof payload.botActive === 'boolean' ? { botActive: payload.botActive } : {}),
+                        ...(payload.status ? { status: payload.status } : {})
+                      }
+                    : s
+                )
+              );
+            }
+            break;
+          }
+
+          case 'NOTIFICATION_NEW': {
+            const notif = packet.payload;
+            if (!notif) return;
+            setNotifications((prev) => {
+              if (prev.some((n) => n.id === notif.id)) return prev;
+              return [notif, ...prev].slice(0, 50);
+            });
+            setUnreadNotificationCount((c) => c + 1);
+            playNotificationSound('session');
+            showToastRef.current?.(`${notif.title}: ${notif.body}`, 'info', 5000);
             break;
           }
 
@@ -447,6 +583,52 @@ export function useLiveChat(user, token) {
             break;
           }
 
+          case 'PROFILE_UPDATED': {
+            const { userId, fullName, avatarUrl } = packet.payload || {};
+            if (!userId) return;
+
+            setSessions((prev) =>
+              prev.map((s) => {
+                let next = s;
+                if (s.customerId === userId) {
+                  next = { ...next, customerName: fullName, customerAvatarUrl: avatarUrl };
+                }
+                if (s.agentId === userId) {
+                  next = { ...next, agentName: fullName, agentAvatarUrl: avatarUrl };
+                }
+                return next;
+              })
+            );
+
+            setMessagesBySession((prev) => {
+              const nextMap = {};
+              for (const [sid, list] of Object.entries(prev)) {
+                nextMap[sid] = (list || []).map((m) => {
+                  let updated = m;
+                  if (m.senderId === userId) {
+                    updated = { ...updated, senderName: fullName, senderAvatarUrl: avatarUrl };
+                  }
+                  if (m.replyTo && m.replyTo.id) {
+                    const targetOrig = (list || []).find((x) => x.id === m.replyTo.id);
+                    if (targetOrig && targetOrig.senderId === userId) {
+                      updated = {
+                        ...updated,
+                        replyTo: { ...m.replyTo, senderName: fullName }
+                      };
+                    }
+                  }
+                  return updated;
+                });
+              }
+              return nextMap;
+            });
+
+            if (userRef.current?.id === userId) {
+              onSelfProfileUpdatedRef.current?.({ fullName, avatarUrl }, null);
+            }
+            break;
+          }
+
           default:
             break;
         }
@@ -456,6 +638,7 @@ export function useLiveChat(user, token) {
     wsClientRef.current = client;
     client.connect();
     refreshSessions();
+    refreshNotifications();
 
     return () => {
       Object.values(typingClearTimersRef.current).forEach(clearTimeout);
@@ -463,7 +646,7 @@ export function useLiveChat(user, token) {
       client.disconnect();
       wsClientRef.current = null;
     };
-  }, [user, token, refreshSessions, markLatestAsRead]);
+  }, [user?.id, refreshSessions, refreshNotifications, markLatestAsRead]);
 
   const setActiveSessionId = useCallback(
     (sessionId) => {
@@ -533,6 +716,29 @@ export function useLiveChat(user, token) {
     setChatThemeIdState(themeId);
   }, []);
 
+  const setWallpaper = useCallback((id) => {
+    if (!CHAT_WALLPAPERS[id]) return;
+    setStoredWallpaperId(id);
+    setWallpaperIdState(id);
+  }, []);
+
+  const setSessionDraft = useCallback((sessionId, value) => {
+    if (!sessionId) return;
+    const text = typeof value === 'string' ? value : '';
+    setDraftsBySession((prev) => {
+      const current = prev[sessionId] || '';
+      if (current === text) return prev;
+      const next = { ...prev };
+      if (text.length > 0) {
+        next[sessionId] = text;
+      } else {
+        delete next[sessionId];
+      }
+      saveUserDrafts(userRef.current?.id, next);
+      return next;
+    });
+  }, []);
+
   const toggleSound = useCallback(() => {
     setSoundEnabledState((prev) => {
       const next = !prev;
@@ -546,7 +752,38 @@ export function useLiveChat(user, token) {
     const next = !simulatedOffline;
     setSimulatedOffline(next);
     wsClientRef.current.setSimulatedOffline(next);
+    if (next) {
+      showToastRef.current?.('Đang giả lập rớt mạng — tin nhắn mới sẽ lưu vào Outbox', 'warning', 3800);
+    } else {
+      showToastRef.current?.('Đang kết nối lại mạng & đồng bộ tin nhắn...', 'info', 2500);
+    }
   }, [simulatedOffline]);
+
+  const markNotificationRead = useCallback(async (notificationId) => {
+    if (!notificationId) return;
+    setNotifications((prev) => {
+      const target = prev.find((n) => n.id === notificationId);
+      if (target && !target.isRead) {
+        setUnreadNotificationCount((c) => Math.max(0, c - 1));
+      }
+      return prev.map((n) => (n.id === notificationId ? { ...n, isRead: true } : n));
+    });
+    try {
+      await notificationsApi.markRead(notificationId);
+    } catch {
+      // Bo qua loi mang tam thoi
+    }
+  }, []);
+
+  const markAllNotificationsRead = useCallback(async () => {
+    setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
+    setUnreadNotificationCount(0);
+    try {
+      await notificationsApi.markAllRead();
+    } catch {
+      // Bo qua loi mang tam thoi
+    }
+  }, []);
 
   return {
     sessions,
@@ -559,11 +796,20 @@ export function useLiveChat(user, token) {
     toggleSimulateOffline,
     logs,
     unreadCounts,
+    notifications,
+    unreadNotificationCount,
+    markNotificationRead,
+    markAllNotificationsRead,
+    draftsBySession,
+    setSessionDraft,
     soundEnabled,
     toggleSound,
     chatTheme: CHAT_THEMES[chatThemeId] || CHAT_THEMES.indigo,
     chatThemeId,
     setChatTheme,
+    chatWallpaper: CHAT_WALLPAPERS[wallpaperId] || CHAT_WALLPAPERS.cloud_pastel,
+    wallpaperId,
+    setWallpaper,
     refreshSessions,
     setActiveSessionId,
     notifyTyping,

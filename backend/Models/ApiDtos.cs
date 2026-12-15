@@ -6,7 +6,8 @@ public record RegisterRequest(
     [Required, MinLength(3), MaxLength(50)] string Username,
     [Required, MinLength(4), MaxLength(100)] string Password,
     [Required, MinLength(2), MaxLength(100)] string FullName,
-    string? Role
+    string? Role,
+    string? Department = null
 );
 
 public record LoginRequest(
@@ -19,7 +20,19 @@ public record UserDto(
     string Username,
     string FullName,
     string Role,
-    bool IsOnline
+    bool IsOnline,
+    string? AvatarUrl = null,
+    DateTime? CreatedAt = null,
+    string? Department = null
+);
+
+public record UpdateProfileRequest(
+    [Required, MinLength(2), MaxLength(100)] string FullName
+);
+
+public record ChangePasswordRequest(
+    [Required] string CurrentPassword,
+    [Required, MinLength(4), MaxLength(100)] string NewPassword
 );
 
 public record AuthResponse(
@@ -28,7 +41,44 @@ public record AuthResponse(
 );
 
 public record CreateSessionRequest(
-    string? InitialMessage
+    string? InitialMessage,
+    string? Department = null,
+    string? ProjectName = null
+);
+
+public record AssignSessionRequest(
+    [Required] string Department,
+    string? ProjectName = null
+);
+
+public record UpdateSessionProjectRequest(
+    [Required, MaxLength(120)] string ProjectName
+);
+
+public record TransferSessionRequest(
+    [Required] string Department
+);
+
+public record NotificationDto(
+    long Id,
+    long? SessionId,
+    string Type,
+    string Title,
+    string Body,
+    bool IsRead,
+    DateTime CreatedAt
+);
+
+public record NotificationListResponse(
+    int UnreadCount,
+    List<NotificationDto> Items
+);
+
+public record CustomerProjectDto(
+    long Id,
+    string Name,
+    string StatusLabel,
+    string? Summary
 );
 
 public record RateSessionRequest(
@@ -89,7 +139,12 @@ public record SessionDto(
     string? LastMessage,
     DateTime? LastMessageAt,
     short? Rating = null,
-    string? RatingComment = null
+    string? RatingComment = null,
+    string? CustomerAvatarUrl = null,
+    string? AgentAvatarUrl = null,
+    string? Department = null,
+    string? ProjectName = null,
+    bool BotActive = true
 );
 
 public record MessageDto(
@@ -108,5 +163,6 @@ public record MessageDto(
     DateTime? EditedAt = null,
     AttachmentDto? Attachment = null,
     List<ReactionDto>? Reactions = null,
-    bool IsPinned = false
+    bool IsPinned = false,
+    string? SenderAvatarUrl = null
 );

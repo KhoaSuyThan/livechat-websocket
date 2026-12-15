@@ -18,7 +18,9 @@ import {
   ChevronUp
 } from 'lucide-react';
 import { attachmentsApi } from '../services/api';
+import { useToast } from '../context/ToastContext';
 import VoiceMessagePlayer from './VoiceMessagePlayer';
+import UserAvatar from './UserAvatar';
 
 const QUICK_REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '😡'];
 const LINK_SPLIT_REGEX = /(https?:\/\/[^\s<]+|www\.[^\s<]+)/gi;
@@ -110,6 +112,7 @@ export default function ChatMessageList({
   currentUserId,
   typingUserName,
   theme,
+  wallpaper,
   sessionClosed = false,
   searchQuery = '',
   activeMatchMsgId = null,
@@ -131,6 +134,7 @@ export default function ChatMessageList({
   const [flashMsgId, setFlashMsgId] = useState(null);
   const [copiedMsgId, setCopiedMsgId] = useState(null);
   const [showAllPins, setShowAllPins] = useState(false);
+  const { showToast } = useToast();
 
   const bubbleMineCls = theme?.bubbleMine || 'bg-indigo-600 text-white';
 
@@ -178,10 +182,17 @@ export default function ChatMessageList({
     try {
       await navigator.clipboard.writeText(msg.content);
       setCopiedMsgId(msg.id);
+      showToast('Đã sao chép nội dung tin nhắn', 'success', 2200);
       setTimeout(() => setCopiedMsgId((cur) => (cur === msg.id ? null : cur)), 1400);
     } catch {
-      // Bo qua neu trinh duyet chan clipboard
+      showToast('Không thể sao chép trên trình duyệt này', 'error');
     }
+  };
+
+  const handleBubbleDoubleClick = (e, msg, canAct) => {
+    if (!canAct || !msg?.id) return;
+    if (e.target.closest('a, button, audio, input')) return;
+    onToggleReaction?.(msg.id, '❤️');
   };
 
   const groupReactions = useMemo(() => {
@@ -231,7 +242,10 @@ export default function ChatMessageList({
 
   if ((!messages || messages.length === 0) && !typingUserName) {
     return (
-      <div className="flex-1 flex items-center justify-center text-slate-400 text-sm p-6 bg-slate-50">
+      <div
+        className="flex-1 flex items-center justify-center text-slate-500 text-sm p-6 bg-slate-50"
+        style={wallpaper?.style}
+      >
         Chưa có tin nhắn nào trong phiên này.
       </div>
     );
@@ -241,7 +255,10 @@ export default function ChatMessageList({
   const latestPin = pinnedMessages.length > 0 ? pinnedMessages[pinnedMessages.length - 1] : null;
 
   return (
-    <div className="relative flex-1 min-h-0 flex flex-col bg-slate-50">
+    <div
+      className="relative flex-1 min-h-0 flex flex-col bg-slate-50"
+      style={wallpaper?.style}
+    >
       {/* Thanh tin nhan da ghim o dau khung chat */}
       {latestPin && (
         <div className="border-b border-amber-200 bg-amber-50/90 px-3 py-2 text-xs z-10">
@@ -363,6 +380,8 @@ export default function ChatMessageList({
           const isBot = msg.senderRole === 'BOT';
           const isPending = msg.status === 'PENDING' || !msg.id;
           const isImage = !msg.isRecalled && msg.msgType === 'IMAGE' && msg.attachment;
+          const hasImageCaption = Boolean(isImage && msg.content && msg.content !== msg.attachment.fileName);
+          const isPureImage = Boolean(isImage && !msg.replyTo && !hasImageCaption);
           const isFile = !msg.isRecalled && msg.msgType === 'FILE' && msg.attachment;
           const isVoice = !msg.isRecalled && msg.msgType === 'VOICE' && msg.attachment;
           const editable = canEditMessage(msg, currentUserId, sessionClosed);
@@ -388,7 +407,7 @@ export default function ChatMessageList({
                   isMine ? 'items-end' : 'items-start'
                 } ${isFlashed ? 'bg-amber-100/80' : ''}`}
               >
-                <div className="text-[11px] text-slate-500 mb-1 px-1 flex items-center gap-1">
+                <div className={`text-[11px] text-slate-500 mb-1 px-1 flex items-center gap-1 ${!isMine ? 'pl-9' : ''}`}>
                   {isBot && <Bot className="w-3.5 h-3.5 text-violet-600" />}
                   <span className={isBot ? 'text-violet-700 font-medium' : ''}>
                     {isMine ? 'Bạn' : msg.senderName}
@@ -400,49 +419,80 @@ export default function ChatMessageList({
                   )}
                 </div>
 
-                <div className={`flex items-end gap-1.5 max-w-[85%] ${isMine ? 'flex-row-reverse' : 'flex-row'}`}>
+                <div className={`flex items-end gap-2 max-w-[85%] ${isMine ? 'flex-row-reverse' : 'flex-row'}`}>
+                  {!isMine && (
+                    <UserAvatar
+                      name={msg.senderName}
+                      avatarUrl={msg.senderAvatarUrl}
+                      size="sm"
+                      isBot={isBot}
+                      className="mb-0.5"
+                    />
+                  )}
                   <div className="relative flex flex-col">
                     {msg.isRecalled ? (
-                      <div className="rounded-2xl px-3.5 py-2 text-xs italic text-slate-400 border border-dashed border-slate-300 bg-white/70">
+                      <div className="rounded-2xl px-3.5 py-2 text-xs italic text-slate-400 border border-dashed border-slate-300 bg-white/80">
                         Tin nhắn đã được thu hồi
+                      </div>
+                    ) : isPureImage ? (
+                      <div
+                        onDoubleClick={(e) => handleBubbleDoubleClick(e, msg, canAct)}
+                        className="relative rounded-2xl overflow-hidden shadow-sm"
+                      >
+                        <img
+                          src={attachmentsApi.getAuthorizedUrl(msg.attachment.url, false)}
+                          alt={msg.attachment.fileName}
+                          onClick={() => onPreviewImage?.(msg.attachment)}
+                          className="block max-h-64 max-w-[260px] sm:max-w-xs rounded-2xl object-cover cursor-pointer hover:opacity-95 transition bg-slate-200"
+                        />
+                        <div className="absolute bottom-2 right-2 flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-black/55 backdrop-blur-[2px] text-[10px] text-white/95">
+                          {msg.editedAt && <span className="italic">(đã chỉnh sửa)</span>}
+                          <span>{timeText}</span>
+                          {isMine && renderDeliveryStatus(msg)}
+                        </div>
                       </div>
                     ) : (
                       <div
-                        className={`rounded-2xl px-3.5 py-2 text-sm shadow-sm break-words ${
+                        onDoubleClick={(e) => handleBubbleDoubleClick(e, msg, canAct)}
+                        className={`rounded-2xl text-sm shadow-sm break-words ${
+                          isImage ? 'overflow-hidden p-0' : 'px-3.5 py-2'
+                        } ${
                           isMine
                             ? isPending
                               ? 'bg-amber-500 text-white rounded-br-sm'
                               : `${bubbleMineCls} rounded-br-sm`
                             : isBot
-                            ? 'bg-violet-50 text-slate-800 border border-violet-200 rounded-bl-sm'
-                            : 'bg-white text-slate-800 border border-slate-200 rounded-bl-sm'
+                            ? 'bg-violet-50/95 text-slate-800 border border-violet-200 rounded-bl-sm'
+                            : 'bg-white/95 text-slate-800 border border-slate-200 rounded-bl-sm'
                         }`}
                       >
                         {msg.replyTo && (
-                          <button
-                            type="button"
-                            onClick={() => scrollToMessage(msg.replyTo.id)}
-                            className={`w-full text-left mb-1.5 px-2.5 py-1.5 rounded-lg border-l-4 text-xs transition ${
-                              isMine
-                                ? 'bg-white/15 border-white/70 text-white/95 hover:bg-white/25'
-                                : 'bg-slate-100 border-indigo-500 text-slate-700 hover:bg-slate-200/70'
-                            }`}
-                          >
-                            <div className="font-semibold text-[11px] truncate">{msg.replyTo.senderName}</div>
-                            <div className="truncate opacity-85">{msg.replyTo.content}</div>
-                          </button>
+                          <div className={isImage ? 'px-3 pt-2.5 pb-1.5' : ''}>
+                            <button
+                              type="button"
+                              onClick={() => scrollToMessage(msg.replyTo.id)}
+                              className={`w-full text-left ${isImage ? '' : 'mb-1.5'} px-2.5 py-1.5 rounded-lg border-l-4 text-xs transition ${
+                                isMine
+                                  ? 'bg-white/15 border-white/70 text-white/95 hover:bg-white/25'
+                                  : 'bg-slate-100 border-indigo-500 text-slate-700 hover:bg-slate-200/70'
+                              }`}
+                            >
+                              <div className="font-semibold text-[11px] truncate">{msg.replyTo.senderName}</div>
+                              <div className="truncate opacity-85">{msg.replyTo.content}</div>
+                            </button>
+                          </div>
                         )}
 
                         {isImage && (
-                          <div className="space-y-1.5">
+                          <div>
                             <img
                               src={attachmentsApi.getAuthorizedUrl(msg.attachment.url, false)}
                               alt={msg.attachment.fileName}
                               onClick={() => onPreviewImage?.(msg.attachment)}
-                              className="max-h-64 max-w-[260px] sm:max-w-xs rounded-xl object-cover cursor-pointer hover:opacity-95 transition bg-slate-200"
+                              className="block w-full max-h-64 max-w-[260px] sm:max-w-xs object-cover cursor-pointer hover:opacity-95 transition bg-slate-200"
                             />
-                            {msg.content && msg.content !== msg.attachment.fileName && (
-                              <p className="whitespace-pre-wrap">
+                            {hasImageCaption && (
+                              <p className="whitespace-pre-wrap px-3.5 pt-2">
                                 {renderLinkedText(msg.content, searchQuery, isMine)}
                               </p>
                             )}
@@ -488,7 +538,9 @@ export default function ChatMessageList({
                         )}
 
                         <div
-                          className={`flex items-center justify-end gap-1.5 mt-1 text-[10px] ${
+                          className={`flex items-center justify-end gap-1.5 text-[10px] ${
+                            isImage ? 'px-3.5 py-1.5' : 'mt-1'
+                          } ${
                             isMine ? 'text-white/85' : 'text-slate-400'
                           }`}
                         >
@@ -552,7 +604,11 @@ export default function ChatMessageList({
 
                       <button
                         type="button"
-                        onClick={() => onTogglePin?.(msg.id, !msg.isPinned)}
+                        onClick={() => {
+                          const nextPin = !msg.isPinned;
+                          onTogglePin?.(msg.id, nextPin);
+                          showToast(nextPin ? 'Đã ghim tin nhắn' : 'Đã bỏ ghim tin nhắn', 'info', 2200);
+                        }}
                         className={`p-1.5 rounded-full hover:bg-slate-200 ${
                           msg.isPinned
                             ? 'text-amber-600'
@@ -592,7 +648,10 @@ export default function ChatMessageList({
                       {isMine && (
                         <button
                           type="button"
-                          onClick={() => onRecall?.(msg.id)}
+                          onClick={() => {
+                            onRecall?.(msg.id);
+                            showToast('Đã thu hồi tin nhắn', 'info', 2200);
+                          }}
                           className="p-1.5 rounded-full hover:bg-rose-100 text-slate-400 hover:text-rose-600"
                           title="Thu hồi tin nhắn"
                         >

@@ -33,8 +33,22 @@ public class User
     [Column("role")]
     public string Role { get; set; } = UserRoles.Customer;
 
+    [MaxLength(20)]
+    [Column("department")]
+    public string? Department { get; set; }
+
     [Column("is_online")]
     public bool IsOnline { get; set; } = false;
+
+    [Column("avatar_data")]
+    public byte[]? AvatarData { get; set; }
+
+    [MaxLength(50)]
+    [Column("avatar_content_type")]
+    public string? AvatarContentType { get; set; }
+
+    [Column("avatar_updated_at")]
+    public DateTime? AvatarUpdatedAt { get; set; }
 
     [Column("created_at")]
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;

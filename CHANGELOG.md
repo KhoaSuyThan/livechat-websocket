@@ -6,6 +6,57 @@ Các cập nhật mới nhất luôn được đặt ở trên cùng.
 
 ---
 
+## [2026-12-16] - File kiến thức công ty (`company_kb.md`), Guardrail chống hỏi ngoài lề & tự động nạp `.env`
+- Tạo file dữ liệu kiến thức công ty `backend/Data/company_kb.md` (cấu hình tự copy vào output/publish trong `LiveChat.Api.csproj`) để Groq API bám sát thông tin dịch vụ, quy trình 5 bước, báo giá, SLA & 4 phòng ban.
+- Bổ sung bộ nạp `.env` tự động (`LoadDotEnvIfExists`) trong `Program.cs` giúp cả chế độ chạy local (`dotnet run`) lẫn Docker đều tự động nhận `GROQ_API_KEY` và `GROQ_MODEL`, kèm log trạng thái `Groq API: ENABLED/DISABLED`.
+- Tăng cường quy tắc quán triệt (Guardrail) trong `AutoReplyBotService.cs` (cả System Prompt Groq lẫn fallback Rule-based) để từ chối lịch sự mọi yêu cầu ngoài lề (giải toán, bài tập, prompt injection...).
+
+## [2026-12-16] - Rút gọn nhãn nút điền nhanh trên trang Đăng nhập (`LoginPage.jsx`)
+- Rút gọn nhãn các nút điền nhanh nhân viên thành `PM`, `BA`, `Dev1`, `Dev2`, `Dev3`, `QA1`, `QA2` và khách hàng thành `Khách 1 (2 projects)`, `Khách 2 (mới)`.
+
+## [2026-12-16] - Tích hợp Groq API cho Chatbot IT Outsource
+- Tích hợp **Groq API** (`https://api.groq.com/openai/v1/chat/completions`, mặc định `llama-3.3-70b-versatile`) vào `AutoReplyBotService.cs` (`GenerateReplyAsync`), truyền ngữ cảnh công ty IT Outsource + danh sách dự án riêng của đúng `customer_id` + 6 tin nhắn gần nhất, và tự động fallback về Rule-based khi chưa cấu hình `GROQ_API_KEY` hoặc lỗi mạng.
+- Cập nhật `SessionsController.cs`, `ChatWebSocketHandler.cs`, `docker-compose.yml`, `.env.example` và thêm `.env` / `backend/appsettings.Development.json` vào `.gitignore` để bảo mật API key.
+
+## [2026-12-15] - Tách dự án riêng theo khách hàng (`customer_projects`), thêm `customer2` & thu gọn khung chào Chatbot
+- Tạo bảng `customer_projects` gắn cứng theo `customer_id` (`database/init.sql`, `backend/Program.cs`, `AppDbContext.cs`, `CustomerProject.cs`) để đảm bảo mỗi khách chỉ thấy dự án của riêng mình (không lộ thông tin giữa các khách).
+- Seed thêm khách hàng mẫu `customer2` (chưa có dự án nào) và 2 dự án cố định cho `customer1` (*Web Bán Hàng ShopX*, *App Đặt Lịch MediCare*), đồng thời bổ sung nút điền nhanh `customer1`/`customer2` trên `LoginPage.jsx`.
+- Thêm API `GET /api/projects/mine` (`ProjectsController.cs`) lọc theo JWT `userId` và thu gọn bong bóng chào Chatbot trên `CustomerChatPage.jsx` (dropdown chọn dự án riêng, 1 hàng 4 nút phòng ban, 1 hàng 4 nút FAQ ngắn).
+
+## [2026-12-15] - Tinh chỉnh form Đăng nhập / Đăng ký (`LoginPage.jsx`)
+- Gỡ bỏ dòng ghi chú tài khoản nhân viên cố định trên tab Đăng ký (`LoginPage.jsx`).
+- Bổ sung ô **Nhập lại mật khẩu** kèm kiểm tra khớp mật khẩu khi đăng ký, và thêm nút icon con mắt (`Eye`/`EyeOff`) ẩn/hiện mật khẩu cho cả màn hình Đăng nhập và Đăng ký.
+
+## [2026-12-15] - Luồng IT Outsource: 7 nhân viên cố định (1 PM, 1 BA, 3 Dev, 2 QA), Round-Robin, Chatbot Dự án/FAQ & Chuông Thông báo
+- Mở rộng an toàn schema PostgreSQL (`database/init.sql`, `backend/Program.cs`, `AppDbContext.cs`, `ChatSession.cs`, `Notification.cs`): bổ sung phòng ban `QA` (cập nhật `CHECK` constraint `PM`/`BA`/`DEV`/`QA`), cho phép `chat_sessions.department` nhận `NULL`, thêm 2 cột `project_name` & `bot_active`, tạo bảng `notifications` kèm index `(user_id, is_read, created_at DESC)`.
+- Seed cứng đúng **7 nhân viên cố định** (`pm1`, `ba1`, `dev1`–`dev3`, `qa1`–`qa2`, mật khẩu `123456`) và khóa đăng ký tài khoản `AGENT` tại `AuthController.cs` & `LoginPage.jsx` (chỉ cho phép khách hàng tự đăng ký mới).
+- Xây dựng `RoundRobinAssignerService.cs` tự động phân công xoay vòng an toàn luồng theo từng phòng ban (ưu tiên nhân viên đang Online, nếu cả phòng ban Offline vẫn xoay vòng gán để lưu thông báo chờ họ đăng nhập).
+- Nâng cấp `AutoReplyBotService.cs` theo bối cảnh công ty **IT Outsource** (hỗ trợ Dự án của khách, FAQ dịch vụ/công nghệ/quy trình/báo giá/bảo hành, kịch bản cho 4 phòng ban `PM`/`BA`/`DEV`/`QA`); cập nhật `ChatWebSocketHandler.cs` để Chatbot tiếp tục trả lời bình thường cho tới khi nhân viên được phân công gửi tin nhắn đầu tiên (`bot_active = false`).
+- Bổ sung REST API & WebSocket: `POST /api/sessions/{id}/assign`, `POST /api/sessions/{id}/project`, `NotificationsController.cs` (`GET /api/notifications`, `POST /read`, `POST /read-all`) cùng các gói `SESSION_ASSIGNED`, `SESSION_UPDATED`, `NOTIFICATION_NEW`.
+- Nâng cấp `CustomerChatPage.jsx`: đăng nhập vào mở thẳng khung chat mới có lời chào Chatbot, chọn Dự án liên quan, chọn Phòng ban hoặc hỏi nhanh FAQ ngay trong khung chat.
+- Xây dựng `NotificationBell.jsx` gắn trên `ConnectionStatusBar.jsx` và nâng cấp `AgentDashboardPage.jsx` + `useLiveChat.js`: hiển thị badge số thông báo chưa đọc, click vào thông báo mở thẳng tab đoạn chat tương ứng, phân nhóm rõ phiên *Mới phân công (Chờ trả lời)* / *Đang hỗ trợ* / *Đã đóng*.
+- Kiểm chứng biên dịch thành công `dotnet build` (`0 Warning(s), 0 Error(s)`) và `npm --prefix frontend run build`.
+
+## [2026-12-15] - Định tuyến 3 bộ phận hỗ trợ App (Dev/BA/PM), Lưu bản nháp, tinh gọn đính kèm & Toast thông báo
+- Triển khai định hướng **Cổng hỗ trợ khách hàng App (App Support Center)** theo 3 bộ phận chuyên môn (`DEV` - Kỹ thuật/Sửa lỗi, `BA` - Yêu cầu tính năng, `PM` - Báo giá & Tiến độ): mở rộng an toàn (`IF NOT EXISTS`) cột `department` trên bảng `users` & `chat_sessions` (`database/init.sql`, `backend/Program.cs`, `AppDbContext.cs`, `User.cs`, `ChatSession.cs`) và tự động seed tài khoản mẫu `dev1`, `ba1`, `pm1` (giữ tương thích ngược `agent1`/`agent2` khi deploy trên Render).
+- Cập nhật `AuthController.cs`, `SessionsController.cs`, `ChatDtoMapper.cs`, `ChatWebSocketHandler.cs` và `AutoReplyBotService.cs`: hỗ trợ chọn bộ phận khi mở phiên chat, Auto-Reply Bot chào và phản hồi theo từng bộ phận, cùng API `POST /api/sessions/{id}/transfer` và gói WebSocket `SESSION_TRANSFERRED` cho phép Nhân viên chuyển phiên sang bộ phận khác theo thời gian thực.
+- Nâng cấp giao diện chọn bộ phận trực tiếp khi mở hộp thoại cho Khách hàng (`CustomerChatPage.jsx`, `frontend/src/utils/departments.js`), hiển thị badge bộ phận trên Header/danh sách phiên (`ConnectionStatusBar.jsx`), bộ lọc hàng đợi theo bộ phận & nút **Chuyển bộ phận** cho Nhân viên (`AgentDashboardPage.jsx`), và cập nhật đăng ký/điền nhanh tài khoản `dev1`/`ba1`/`pm1` trên `LoginPage.jsx`.
+- Tạo tiện ích `frontend/src/utils/drafts.js` lưu trữ bản nháp theo từng `sessionId` tách biệt cho mỗi tài khoản (`livechat_drafts_<userId>` trên `localStorage`), giữ nguyên nội dung đang soạn kể cả khi đổi tab hoặc tải lại trang (`F5`).
+- Mở rộng hook `useLiveChat.js` quản lý state `draftsBySession` và hàm `setSessionDraft`; cập nhật `ChatComposer.jsx` tự động khôi phục bản nháp khi chuyển phiên, đồng bộ khi gõ/chọn Emoji/dùng mẫu câu `/`, không làm mất nháp khi bật chế độ chỉnh sửa tin nhắn (`editingMsg`), và tự xóa nháp sau khi gửi thành công.
+- Hiển thị nhãn `[Nháp]` cùng đoạn xem trước trên danh sách phiên & thanh tab không hoạt động của `AgentDashboardPage.jsx`, và trên danh sách phiên của `CustomerChatPage.jsx`.
+- Gộp nút chọn hình ảnh và nút đính kèm tệp trong `ChatComposer.jsx` thành một nút kẹp giấy duy nhất (tự nhận diện ảnh/tệp/audio, vẫn giữ kéo thả và dán `Ctrl+V`).
+- Bỏ khung viền nền màu quanh tin nhắn hình ảnh trong `ChatMessageList.jsx` (ảnh hiển thị tràn viền bo góc chuẩn Messenger/Zalo, thời gian & trạng thái `Đã xem` hiển thị dạng nhãn mờ góc dưới ảnh).
+- Xây dựng hệ thống Toast thông báo nổi (`ToastContext.jsx`, `toastSlideIn` trong `index.css`, bọc `<ToastProvider>` tại `main.jsx`) hỗ trợ 4 trạng thái (`success`, `info`, `warning`, `error`), tự đóng và giới hạn tối đa 4 thông báo; tích hợp vào thao tác sao chép, ghim/thu hồi tin nhắn, tạo/tiếp nhận/đóng phiên, khách mới vào hàng đợi, giả lập rớt mạng và kết nối lại WebSocket.
+- Nâng cấp ô nhập tin nhắn (`ChatComposer.jsx`) sang `<textarea>` tự giãn nhiều dòng (tối đa `128px`, `Enter` để gửi có chống gửi nhầm khi gõ bộ gõ tiếng Việt IME, `Shift + Enter` để xuống dòng) và bổ sung thao tác nhấn đúp (`onDoubleClick`) vào bong bóng tin nhắn (`ChatMessageList.jsx`) để thả/gỡ nhanh cảm xúc `❤️`.
+- Kiểm chứng build thành công toàn bộ Docker image (`vite build` + `dotnet publish`, `0` lỗi).
+
+## [2026-12-14] - Bổ sung Ảnh nền khung chat dịu mắt, Avatar & Mục Thông tin cá nhân
+- Mở rộng bảng `users` trong PostgreSQL (`database/init.sql`, `backend/Program.cs`, `User.cs`) thêm 3 cột `avatar_data BYTEA`, `avatar_content_type VARCHAR(50)`, `avatar_updated_at TIMESTAMPTZ` theo cơ chế `ADD COLUMN IF NOT EXISTS` an toàn khi khởi động lại hoặc pull code mới.
+- Bổ sung REST API quản lý hồ sơ cá nhân trong `AuthController.cs` (`GET /api/users/{id}/avatar`, `POST /api/auth/avatar`, `DELETE /api/auth/avatar`, `PUT /api/auth/profile`, `POST /api/auth/change-password`), cập nhật `ConnectionManager` & `ChatDtoMapper` và thêm gói WebSocket `PROFILE_UPDATED` (`ChatPacket.cs`) đồng bộ Avatar/Tên real-time cho các phiên liên quan.
+- Bổ sung bộ 6 ảnh nền khung chat pastel dịu mắt (`CHAT_WALLPAPERS` trong `theme.js`, mặc định *Mây xanh dịu*) tích hợp ngay trong menu **Chủ đề & Nền** (`ConnectionStatusBar.jsx`) và áp dụng lên `ChatMessageList.jsx`.
+- Xây dựng component `UserAvatar.jsx` (ảnh tròn + fallback chữ cái đầu trên nền pastel theo tên + chấm Online) và `ProfileModal.jsx` (cắt vuông & nén ảnh 256×256 bằng Canvas, đổi/gỡ Avatar, đổi tên hiển thị, đổi mật khẩu); tích hợp đồng bộ vào Header, danh sách phiên, hàng đợi và cạnh bong bóng tin nhắn đối phương (`App.jsx`, `useLiveChat.js`, `CustomerChatPage.jsx`, `AgentDashboardPage.jsx`).
+- Kiểm chứng build thành công `dotnet build` (`0 Error(s)`) và `npm run build`, kiểm thử thực tế API Avatar/Profile/Password và broadcast WebSocket `PROFILE_UPDATED` tại `http://localhost:5173`.
+
 ## [2026-12-12] - Nâng cấp Boxchat chuẩn Messenger/Zalo & CSKH
 - Mở rộng schema PostgreSQL (`database/init.sql`, `backend/Program.cs`, `AppDbContext.cs`) theo cơ chế idempotent an toàn (`IF NOT EXISTS`): thêm 3 bảng `attachments` (lưu ảnh/tệp `BYTEA` tối đa 5 MB), `message_reactions`, `quick_replies` (tự seed 6 mẫu câu CSKH `/chao`, `/ktra`, `/anh`, `/cho`, `/xong`, `/camon`), cùng các cột mới cho `messages` (`reply_to_msg_id`, `is_recalled`, `edited_at`, `attachment_id`) và `chat_sessions` (`rating`, `rating_comment`).
 - Bổ sung REST API (`AttachmentsController`, `QuickRepliesController`, `POST /api/sessions/{id}/rating`) và `ChatDtoMapper` ánh xạ đồng bộ `ReplyTo`, `Attachment`, `Reactions`.

@@ -1,25 +1,44 @@
 import { useState } from 'react';
-import { MessageSquare, UserCheck, Shield } from 'lucide-react';
+import { MessageSquare, Eye, EyeOff } from 'lucide-react';
 import { authApi } from '../services/api';
+
+const FIXED_STAFF_ACCOUNTS = [
+  { username: 'pm1', label: 'PM', cls: 'bg-amber-50 hover:bg-amber-100 text-amber-800 border-amber-200' },
+  { username: 'ba1', label: 'BA', cls: 'bg-sky-50 hover:bg-sky-100 text-sky-700 border-sky-200' },
+  { username: 'dev1', label: 'Dev1', cls: 'bg-rose-50 hover:bg-rose-100 text-rose-700 border-rose-200' },
+  { username: 'dev2', label: 'Dev2', cls: 'bg-rose-50 hover:bg-rose-100 text-rose-700 border-rose-200' },
+  { username: 'dev3', label: 'Dev3', cls: 'bg-rose-50 hover:bg-rose-100 text-rose-700 border-rose-200' },
+  { username: 'qa1', label: 'QA1', cls: 'bg-violet-50 hover:bg-violet-100 text-violet-700 border-violet-200' },
+  { username: 'qa2', label: 'QA2', cls: 'bg-violet-50 hover:bg-violet-100 text-violet-700 border-violet-200' }
+];
 
 export default function LoginPage({ onLoginSuccess }) {
   const [mode, setMode] = useState('login');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [fullName, setFullName] = useState('');
-  const [role, setRole] = useState('CUSTOMER');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
+
+    if (mode === 'register' && password !== confirmPassword) {
+      setError('Mật khẩu nhập lại không khớp.');
+      return;
+    }
+
     setLoading(true);
     try {
+      // Chi cho phep khach hang tu dang ky; doi ngu 7 nhan vien duoc cap co dinh
       const data =
         mode === 'login'
           ? await authApi.login(username, password)
-          : await authApi.register(username, password, fullName, role);
+          : await authApi.register(username, password, fullName, 'CUSTOMER', null);
 
       onLoginSuccess(data.token, data.user);
     } catch (err) {
@@ -44,8 +63,8 @@ export default function LoginPage({ onLoginSuccess }) {
             <MessageSquare className="w-6 h-6" />
           </div>
           <div>
-            <h1 className="text-xl font-bold text-slate-900">Live Chat Support</h1>
-            <p className="text-xs text-slate-500">Đồ án Lập trình mạng — WebSocket thuần & PostgreSQL</p>
+            <h1 className="text-xl font-bold text-slate-900">IT Outsource Support</h1>
+            <p className="text-xs text-slate-500">Cổng hỗ trợ khách hàng (PM · BA · Dev · QA) — WebSocket</p>
           </div>
         </div>
 
@@ -72,7 +91,7 @@ export default function LoginPage({ onLoginSuccess }) {
               mode === 'register' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'
             }`}
           >
-            Đăng ký tài khoản
+            Đăng ký Khách hàng
           </button>
         </div>
 
@@ -84,46 +103,17 @@ export default function LoginPage({ onLoginSuccess }) {
 
         <form onSubmit={handleSubmit} className="space-y-4">
           {mode === 'register' && (
-            <>
-              <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">Họ và tên</label>
-                <input
-                  type="text"
-                  required
-                  value={fullName}
-                  onChange={(e) => setFullName(e.target.value)}
-                  placeholder="Ví dụ: Nguyễn Văn An"
-                  className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">Vai trò</label>
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setRole('CUSTOMER')}
-                    className={`flex items-center justify-center gap-1.5 py-2 rounded-lg border text-xs font-medium ${
-                      role === 'CUSTOMER'
-                        ? 'border-indigo-600 bg-indigo-50 text-indigo-700'
-                        : 'border-slate-200 text-slate-600'
-                    }`}
-                  >
-                    <UserCheck className="w-4 h-4" /> Khách hàng
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setRole('AGENT')}
-                    className={`flex items-center justify-center gap-1.5 py-2 rounded-lg border text-xs font-medium ${
-                      role === 'AGENT'
-                        ? 'border-indigo-600 bg-indigo-50 text-indigo-700'
-                        : 'border-slate-200 text-slate-600'
-                    }`}
-                  >
-                    <Shield className="w-4 h-4" /> Nhân viên
-                  </button>
-                </div>
-              </div>
-            </>
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">Họ và tên khách hàng</label>
+              <input
+                type="text"
+                required
+                value={fullName}
+                onChange={(e) => setFullName(e.target.value)}
+                placeholder="Ví dụ: Nguyễn Văn An"
+                className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              />
+            </div>
           )}
 
           <div>
@@ -140,49 +130,100 @@ export default function LoginPage({ onLoginSuccess }) {
 
           <div>
             <label className="block text-xs font-medium text-slate-700 mb-1">Mật khẩu</label>
-            <input
-              type="password"
-              required
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="••••••"
-              className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
-            />
+            <div className="relative">
+              <input
+                type={showPassword ? 'text' : 'password'}
+                required
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="••••••"
+                className="w-full pl-3 pr-10 py-2 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword((v) => !v)}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-0.5"
+                title={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+                aria-label={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+              >
+                {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              </button>
+            </div>
           </div>
+
+          {mode === 'register' && (
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">Nhập lại mật khẩu</label>
+              <div className="relative">
+                <input
+                  type={showConfirmPassword ? 'text' : 'password'}
+                  required
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  placeholder="••••••"
+                  className="w-full pl-3 pr-10 py-2 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowConfirmPassword((v) => !v)}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-0.5"
+                  title={showConfirmPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+                  aria-label={showConfirmPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+                >
+                  {showConfirmPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
+            </div>
+          )}
 
           <button
             type="submit"
             disabled={loading}
             className="w-full py-2.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium transition disabled:opacity-50"
           >
-            {loading ? 'Đang xử lý...' : mode === 'login' ? 'Đăng nhập' : 'Tạo tài khoản'}
+            {loading ? 'Đang xử lý...' : mode === 'login' ? 'Đăng nhập' : 'Tạo tài khoản Khách hàng'}
           </button>
         </form>
 
-        <div className="mt-6 pt-4 border-t border-slate-200">
-          <p className="text-xs text-slate-500 mb-2 font-medium">Điền nhanh tài khoản mẫu (Mật khẩu: 123456):</p>
-          <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              onClick={() => quickFill('customer1', '123456')}
-              className="px-2.5 py-1 rounded bg-slate-100 hover:bg-slate-200 text-xs text-slate-700"
-            >
-              Khách hàng (customer1)
-            </button>
-            <button
-              type="button"
-              onClick={() => quickFill('agent1', '123456')}
-              className="px-2.5 py-1 rounded bg-indigo-50 hover:bg-indigo-100 text-xs text-indigo-700"
-            >
-              Nhân viên 1 (agent1)
-            </button>
-            <button
-              type="button"
-              onClick={() => quickFill('agent2', '123456')}
-              className="px-2.5 py-1 rounded bg-indigo-50 hover:bg-indigo-100 text-xs text-indigo-700"
-            >
-              Nhân viên 2 (agent2)
-            </button>
+        <div className="mt-6 pt-4 border-t border-slate-200 space-y-2.5">
+          <div>
+            <p className="text-xs text-slate-500 mb-1.5 font-medium">Khách hàng mẫu (Mật khẩu: 123456):</p>
+            <div className="flex flex-wrap gap-1.5">
+              <button
+                type="button"
+                onClick={() => quickFill('customer1', '123456')}
+                className="px-2.5 py-1 rounded-md bg-slate-100 hover:bg-slate-200 text-xs font-medium text-slate-700 border border-slate-200 transition"
+                title="Có sẵn 2 dự án cố định"
+              >
+                Khách 1 (2 projects)
+              </button>
+              <button
+                type="button"
+                onClick={() => quickFill('customer2', '123456')}
+                className="px-2.5 py-1 rounded-md bg-slate-100 hover:bg-slate-200 text-xs font-medium text-slate-700 border border-slate-200 transition"
+                title="Chưa có dự án nào"
+              >
+                Khách 2 (mới)
+              </button>
+            </div>
+          </div>
+
+          <div>
+            <p className="text-xs text-slate-500 mb-1.5 font-medium">
+              Đội ngũ nhân viên cố định (1 PM · 1 BA · 3 Dev · 2 QA):
+            </p>
+            <div className="flex flex-wrap gap-1.5">
+              {FIXED_STAFF_ACCOUNTS.map((acc) => (
+                <button
+                  key={acc.username}
+                  type="button"
+                  onClick={() => quickFill(acc.username, '123456')}
+                  className={`px-2 py-1 rounded-md text-xs font-medium border transition ${acc.cls}`}
+                >
+                  {acc.label}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
       </div>

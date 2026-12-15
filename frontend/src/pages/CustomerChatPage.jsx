@@ -1,7 +1,28 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { PlusCircle, CheckCircle2, Clock, XCircle, Search, FolderOpen, UploadCloud } from 'lucide-react';
-import { sessionsApi } from '../services/api';
+import {
+  PlusCircle,
+  CheckCircle2,
+  Clock,
+  XCircle,
+  Search,
+  FolderOpen,
+  UploadCloud,
+  Bug,
+  Sparkles,
+  Briefcase,
+  ShieldCheck,
+  Bot,
+  Send,
+  Layers
+} from 'lucide-react';
+import { projectsApi, sessionsApi } from '../services/api';
 import { useLiveChat } from '../hooks/useLiveChat';
+import {
+  COMPANY_FAQ_SUGGESTIONS,
+  DEPARTMENTS,
+  getDepartmentInfo
+} from '../utils/departments';
+import { useToast } from '../context/ToastContext';
 import ConnectionStatusBar from '../components/ConnectionStatusBar';
 import ChatMessageList from '../components/ChatMessageList';
 import ChatComposer from '../components/ChatComposer';
@@ -10,8 +31,10 @@ import SessionMediaDrawer from '../components/SessionMediaDrawer';
 import SessionRatingCard from '../components/SessionRatingCard';
 import ImageLightbox from '../components/ImageLightbox';
 import NetworkLogPanel from '../components/NetworkLogPanel';
+import ProfileModal from '../components/ProfileModal';
+import UserAvatar from '../components/UserAvatar';
 
-export default function CustomerChatPage({ user, token, onLogout }) {
+export default function CustomerChatPage({ user, token, onUserUpdated, onLogout }) {
   const {
     sessions,
     setSessions,
@@ -22,11 +45,16 @@ export default function CustomerChatPage({ user, token, onLogout }) {
     simulatedOffline,
     toggleSimulateOffline,
     logs,
+    draftsBySession,
+    setSessionDraft,
     soundEnabled,
     toggleSound,
     chatTheme,
     chatThemeId,
     setChatTheme,
+    chatWallpaper,
+    wallpaperId,
+    setWallpaper,
     setActiveSessionId,
     notifyTyping,
     sendMessage,
@@ -34,13 +62,41 @@ export default function CustomerChatPage({ user, token, onLogout }) {
     editMessage,
     toggleReaction,
     togglePin
-  } = useLiveChat(user, token);
+  } = useLiveChat(user, token, onUserUpdated);
 
+  // Mac dinh khi dang nhap: selectedId = null -> hien thi ngay Khung chat moi voi loi chao Chatbot
   const [selectedId, setSelectedId] = useState(null);
-  const [initialQuestion, setInitialQuestion] = useState('');
+  const [myProjects, setMyProjects] = useState([]);
+  const [pendingProject, setPendingProject] = useState('');
+  const [newChatText, setNewChatText] = useState('');
   const [creating, setCreating] = useState(false);
+  const [assigningDept, setAssigningDept] = useState(null);
+
+  // Tai danh sach du an rieng cua chinh khach hang dang dang nhap (loc theo JWT userId)
+  useEffect(() => {
+    let active = true;
+    projectsApi
+      .mine()
+      .then((list) => {
+        if (active) setMyProjects(Array.isArray(list) ? list : []);
+      })
+      .catch(() => {
+        if (active) setMyProjects([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [user?.id]);
+
+  const projectOptions = useMemo(() => {
+    const owned = myProjects.map((p) => p.name);
+    return [...owned, 'Dự án mới / Tư vấn'];
+  }, [myProjects]);
+
   const [showLogs, setShowLogs] = useState(false);
+  const { showToast } = useToast();
   const [showMediaDrawer, setShowMediaDrawer] = useState(false);
+  const [showProfile, setShowProfile] = useState(false);
 
   const [replyingTo, setReplyingTo] = useState(null);
   const [editingMsg, setEditingMsg] = useState(null);
@@ -55,15 +111,6 @@ export default function CustomerChatPage({ user, token, onLogout }) {
   const [droppedBatch, setDroppedBatch] = useState(null);
   const dragCounterRef = useRef(0);
 
-  // Tu dong chon phien dang mo hoac phien moi nhat cua khach hang
-  useEffect(() => {
-    if (sessions.length === 0) return;
-    if (!selectedId || !sessions.some((s) => s.id === selectedId)) {
-      const openSession = sessions.find((s) => s.status !== 'CLOSED') || sessions[0];
-      setSelectedId(openSession.id);
-    }
-  }, [sessions, selectedId]);
-
   useEffect(() => {
     setActiveSessionId(selectedId);
     setReplyingTo(null);
@@ -75,7 +122,6 @@ export default function CustomerChatPage({ user, token, onLogout }) {
   }, [selectedId, setActiveSessionId]);
 
   const activeSession = sessions.find((s) => s.id === selectedId) || null;
-  const hasOpenSession = sessions.some((s) => s.status !== 'CLOSED');
   const activeMessages = useMemo(
     () => (activeSession ? messagesBySession[activeSession.id] || [] : []),
     [activeSession, messagesBySession]
@@ -105,26 +151,118 @@ export default function CustomerChatPage({ user, token, onLogout }) {
     setSearchIdx((i) => (i + 1) % matchedMsgIds.length);
   }, [matchedMsgIds.length]);
 
-  const handleCreateSession = async (e) => {
-    e.preventDefault();
+  // Tao phien chat moi khi khach tuong tac lan dau tren Khung chat moi (chon phong ban, bam FAQ hoac gui tin nhan)
+  const startNewSession = async ({ initialMessage = null, department = null, projectName = null }) => {
+    if (creating) return;
     setCreating(true);
     try {
-      const created = await sessionsApi.create(initialQuestion.trim() || null);
+      const created = await sessionsApi.create(
+        initialMessage,
+        department,
+        projectName || pendingProject || null
+      );
       setSessions((prev) => {
-        if (prev.some((s) => s.id === created.id)) return prev;
+        if (prev.some((s) => s.id === created.id)) {
+          return prev.map((s) => (s.id === created.id ? created : s));
+        }
         return [created, ...prev];
       });
       setSelectedId(created.id);
-      setInitialQuestion('');
+      setNewChatText('');
+      if (created.department && created.agentName) {
+        showToast(
+          `Đã phân công ${created.agentName} (${created.department}) hỗ trợ phiên #${created.id}`,
+          'success',
+          4000
+        );
+      }
+    } catch (err) {
+      showToast(err.message || 'Không thể mở cuộc trò chuyện mới', 'error');
     } finally {
       setCreating(false);
     }
   };
 
+  // Chon phong ban khi dang o trong phien chi chat voi Bot -> Round-Robin phan cong nhan vien
+  const handleAssignDepartment = async (deptCode) => {
+    if (!activeSession || assigningDept) return;
+    setAssigningDept(deptCode);
+    try {
+      const updated = await sessionsApi.assign(
+        activeSession.id,
+        deptCode,
+        activeSession.projectName || pendingProject || null
+      );
+      setSessions((prev) => prev.map((s) => (s.id === updated.id ? updated : s)));
+      showToast(
+        `Đã kết nối tới ${updated.agentName || 'nhân viên'} (${deptCode}). Chatbot vẫn hỗ trợ trong lúc chờ nhân viên trả lời.`,
+        'success',
+        4500
+      );
+    } catch (err) {
+      showToast(err.message || 'Không thể phân công phòng ban', 'error');
+    } finally {
+      setAssigningDept(null);
+    }
+  };
+
+  const handleUpdateProject = async (projectName) => {
+    if (!activeSession) {
+      setPendingProject(projectName);
+      return;
+    }
+    try {
+      const updated = await sessionsApi.updateProject(activeSession.id, projectName);
+      setSessions((prev) => prev.map((s) => (s.id === updated.id ? updated : s)));
+      showToast(`Đã gắn dự án: ${projectName}`, 'info', 2500);
+    } catch (err) {
+      showToast(err.message || 'Không thể cập nhật dự án', 'error');
+    }
+  };
+
+  const handleNewChatFormSubmit = async (e) => {
+    e.preventDefault();
+    const text = newChatText.trim();
+    if (!text) return;
+    await startNewSession({ initialMessage: text, department: null, projectName: pendingProject || null });
+  };
+
+  const renderDeptIcon = (code, cls = 'w-4 h-4') => {
+    if (code === 'BA') return <Sparkles className={cls} />;
+    if (code === 'PM') return <Briefcase className={cls} />;
+    if (code === 'QA') return <ShieldCheck className={cls} />;
+    return <Bug className={cls} />;
+  };
+
+  const renderDeptBadge = (code) => {
+    const info = getDepartmentInfo(code);
+    if (!info) {
+      return (
+        <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.5 rounded border bg-indigo-50 text-indigo-700 border-indigo-200">
+          <Bot className="w-3 h-3" />
+          Bot
+        </span>
+      );
+    }
+    return (
+      <span
+        className={`inline-flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.5 rounded border ${info.badgeCls}`}
+      >
+        {renderDeptIcon(info.code, 'w-3 h-3')}
+        {info.shortLabel}
+      </span>
+    );
+  };
+
   const handleCloseSession = async () => {
     if (!activeSession || activeSession.status === 'CLOSED') return;
-    const closed = await sessionsApi.close(activeSession.id);
-    setSessions((prev) => prev.map((s) => (s.id === closed.id ? closed : s)));
+    try {
+      const closed = await sessionsApi.close(activeSession.id);
+      setSessions((prev) => prev.map((s) => (s.id === closed.id ? closed : s)));
+      showToast('Đã kết thúc phiên hỗ trợ', 'info');
+    } catch (err) {
+      showToast(err.message || 'Không thể kết thúc phiên hỗ trợ', 'error');
+    }
   };
 
   const handleDragEnter = (e) => {
@@ -164,26 +302,35 @@ export default function CustomerChatPage({ user, token, onLogout }) {
   };
 
   const renderStatusBadge = (s) => {
-    if (s.status === 'WAITING') {
+    if (s.status === 'CLOSED') {
       return (
-        <span className="inline-flex items-center gap-1 text-[11px] text-amber-700 bg-amber-100 px-2 py-0.5 rounded-full">
-          <Clock className="w-3 h-3" /> Đang chờ
+        <span className="inline-flex items-center gap-1 text-[11px] text-slate-600 bg-slate-200 px-2 py-0.5 rounded-full">
+          <XCircle className="w-3 h-3" /> Đã đóng
         </span>
       );
     }
-    if (s.status === 'ACTIVE') {
+    if (!s.agentId) {
       return (
-        <span className="inline-flex items-center gap-1 text-[11px] text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full">
-          <CheckCircle2 className="w-3 h-3" /> Đang hỗ trợ
+        <span className="inline-flex items-center gap-1 text-[11px] text-indigo-700 bg-indigo-100 px-2 py-0.5 rounded-full">
+          <Bot className="w-3 h-3" /> Chat với Bot
+        </span>
+      );
+    }
+    if (s.botActive) {
+      return (
+        <span className="inline-flex items-center gap-1 text-[11px] text-amber-700 bg-amber-100 px-2 py-0.5 rounded-full">
+          <Clock className="w-3 h-3" /> Chờ NV vào
         </span>
       );
     }
     return (
-      <span className="inline-flex items-center gap-1 text-[11px] text-slate-600 bg-slate-200 px-2 py-0.5 rounded-full">
-        <XCircle className="w-3 h-3" /> Đã đóng
+      <span className="inline-flex items-center gap-1 text-[11px] text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full">
+        <CheckCircle2 className="w-3 h-3" /> Đang hỗ trợ
       </span>
     );
   };
+
+  const activeDeptInfo = activeSession ? getDepartmentInfo(activeSession.department) : null;
 
   return (
     <div className="h-screen flex flex-col bg-slate-100">
@@ -197,43 +344,42 @@ export default function CustomerChatPage({ user, token, onLogout }) {
         onToggleSound={toggleSound}
         chatThemeId={chatThemeId}
         onChangeTheme={setChatTheme}
+        wallpaperId={wallpaperId}
+        onChangeWallpaper={setWallpaper}
+        onOpenProfile={() => setShowProfile(true)}
         showLogs={showLogs}
         onToggleLogs={() => setShowLogs((v) => !v)}
         onLogout={onLogout}
       />
 
       <div className="flex-1 flex min-h-0">
-        {/* Cot trai: Danh sach cac phien ho tro cua khach */}
+        {/* Cot trai: Nut tao cuoc tro chuyen moi + Lich su cac phien da mo */}
         <aside className="w-72 bg-white border-r border-slate-200 flex flex-col shrink-0">
-          <div className="p-3 border-b border-slate-200">
-            <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-2">
-              Phiên hỗ trợ của bạn
+          <div className="p-3 border-b border-slate-200 space-y-2">
+            <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+              Cuộc trò chuyện của bạn
             </h2>
-            {!hasOpenSession && (
-              <form onSubmit={handleCreateSession} className="space-y-2">
-                <input
-                  type="text"
-                  value={initialQuestion}
-                  onChange={(e) => setInitialQuestion(e.target.value)}
-                  placeholder="Nội dung cần hỗ trợ (tùy chọn)..."
-                  className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                />
-                <button
-                  type="submit"
-                  disabled={creating}
-                  className="w-full inline-flex items-center justify-center gap-1.5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-medium"
-                >
-                  <PlusCircle className="w-4 h-4" />
-                  {creating ? 'Đang tạo phiên...' : 'Bắt đầu phiên hỗ trợ mới'}
-                </button>
-              </form>
-            )}
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedId(null);
+                setPendingProject('');
+              }}
+              className={`w-full inline-flex items-center justify-center gap-1.5 py-2 rounded-lg text-xs font-medium transition ${
+                selectedId === null
+                  ? 'bg-indigo-600 text-white shadow-sm'
+                  : 'bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200'
+              }`}
+            >
+              <PlusCircle className="w-4 h-4" />
+              Cuộc trò chuyện mới
+            </button>
           </div>
 
           <div className="flex-1 overflow-y-auto divide-y divide-slate-100">
             {sessions.length === 0 && (
               <div className="p-4 text-xs text-slate-400 text-center">
-                Bạn chưa có phiên hỗ trợ nào. Hãy tạo phiên mới ở trên.
+                Chưa có lịch sử phiên chat. Bạn có thể bắt đầu ngay ở khung chat bên phải.
               </div>
             )}
             {sessions.map((s) => (
@@ -248,23 +394,42 @@ export default function CustomerChatPage({ user, token, onLogout }) {
                 }`}
               >
                 <div className="flex items-center justify-between gap-2 mb-1">
-                  <span className="text-xs font-semibold text-slate-800">
-                    Phiên #{s.id}
-                  </span>
+                  <div className="flex items-center gap-2 min-w-0">
+                    <UserAvatar
+                      name={s.agentName || 'Trợ lý ảo'}
+                      avatarUrl={s.agentAvatarUrl}
+                      size="xs"
+                      isOnline={s.agentName ? s.agentOnline : undefined}
+                    />
+                    <span className="text-xs font-semibold text-slate-800 truncate">Phiên #{s.id}</span>
+                    {renderDeptBadge(s.department)}
+                  </div>
                   {renderStatusBadge(s)}
                 </div>
+                {s.projectName && (
+                  <div className="text-[10px] font-medium text-indigo-700 bg-indigo-50 border border-indigo-100 rounded px-1.5 py-0.5 inline-block mb-1 max-w-full truncate">
+                    {s.projectName}
+                  </div>
+                )}
                 <div className="text-xs text-slate-600 truncate">
-                  {s.agentName ? `NV: ${s.agentName}` : 'Chưa có nhân viên tiếp nhận'}
+                  {s.agentName ? `NV: ${s.agentName}` : 'Trợ lý ảo IT Outsource'}
                 </div>
-                {s.lastMessage && (
-                  <div className="text-[11px] text-slate-400 truncate mt-1">{s.lastMessage}</div>
+                {s.status !== 'CLOSED' && draftsBySession[s.id]?.trim() ? (
+                  <div className="text-[11px] text-slate-600 truncate mt-1">
+                    <span className="text-rose-600 font-semibold">[Nháp]</span>{' '}
+                    {draftsBySession[s.id]}
+                  </div>
+                ) : (
+                  s.lastMessage && (
+                    <div className="text-[11px] text-slate-400 truncate mt-1">{s.lastMessage}</div>
+                  )
                 )}
               </button>
             ))}
           </div>
         </aside>
 
-        {/* Khung chat chinh (ho tro keo tha anh/tep) */}
+        {/* Khung chat chinh */}
         <main
           onDragEnter={handleDragEnter}
           onDragOver={handleDragOver}
@@ -282,36 +447,185 @@ export default function CustomerChatPage({ user, token, onLogout }) {
           )}
 
           {!activeSession ? (
-            <div className="flex-1 flex flex-col items-center justify-center text-slate-500 p-6 text-center">
-              <p className="text-sm font-medium mb-1">Chào mừng {user.fullName}!</p>
-              <p className="text-xs text-slate-400">
-                Nhấn &ldquo;Bắt đầu phiên hỗ trợ mới&rdquo; ở cột bên trái để kết nối với nhân viên trực tuyến.
-              </p>
-            </div>
+            /* Khung chat moi mo ngay khi dang nhap: Chatbot chao + chon Du an + chon Phong ban + FAQ */
+            <>
+              <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between gap-3 bg-white">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-9 h-9 rounded-full bg-indigo-600 text-white flex items-center justify-center shrink-0">
+                    <Bot className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="font-semibold text-sm text-slate-900">
+                        Trợ lý ảo IT Outsource
+                      </span>
+                      <span className="text-[11px] px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 font-medium">
+                        Sẵn sàng hỗ trợ
+                      </span>
+                      {pendingProject && (
+                        <span className="text-[11px] px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200 font-medium">
+                          {pendingProject}
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-xs text-slate-500 mt-0.5">
+                      Hỏi nhanh về dịch vụ công ty hoặc chọn phòng ban (PM · BA · Dev · QA) để kết nối nhân viên
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div
+                className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4"
+                style={chatWallpaper?.style}
+              >
+                {/* Bong bong chao cua Chatbot (gon gang, chi hien du an cua rieng khach hang) */}
+                <div className="flex items-start gap-2.5 max-w-xl">
+                  <div className="w-8 h-8 rounded-full bg-indigo-600 text-white flex items-center justify-center shrink-0 mt-0.5 shadow-sm">
+                    <Bot className="w-4 h-4" />
+                  </div>
+                  <div className="bg-white/95 backdrop-blur-sm border border-slate-200 rounded-2xl rounded-tl-sm px-3.5 py-3 shadow-sm space-y-2.5">
+                    <p className="text-xs sm:text-sm text-slate-800">
+                      Chào <strong>{user.fullName}</strong>! Chọn phòng ban để kết nối nhân viên hoặc hỏi nhanh bên dưới:
+                    </p>
+
+                    {/* Chon du an (chi hien dung du an cua user nay) */}
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500">
+                        <Layers className="w-3.5 h-3.5 text-indigo-600" />
+                        Dự án:
+                      </span>
+                      <select
+                        value={pendingProject}
+                        onChange={(e) => setPendingProject(e.target.value)}
+                        className="text-xs px-2.5 py-1 rounded-lg border border-slate-200 bg-slate-50 text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                      >
+                        <option value="">-- Chọn dự án (tùy chọn) --</option>
+                        {projectOptions.map((proj) => (
+                          <option key={proj} value={proj}>
+                            {proj}
+                          </option>
+                        ))}
+                      </select>
+                      {myProjects.length === 0 && (
+                        <span className="text-[11px] text-slate-400">(Chưa có dự án đang triển khai)</span>
+                      )}
+                    </div>
+
+                    {/* 4 nut phong ban gon tren 1 hang */}
+                    <div className="flex flex-wrap gap-1.5">
+                      {DEPARTMENTS.map((dept) => (
+                        <button
+                          key={dept.code}
+                          type="button"
+                          disabled={creating}
+                          title={dept.description}
+                          onClick={() =>
+                            startNewSession({
+                              department: dept.code,
+                              projectName: pendingProject || null
+                            })
+                          }
+                          className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full border text-xs font-semibold transition bg-white hover:shadow-sm disabled:opacity-50 ${dept.badgeCls}`}
+                        >
+                          {renderDeptIcon(dept.code, 'w-3.5 h-3.5')}
+                          <span>{dept.shortLabel} · {dept.label}</span>
+                        </button>
+                      ))}
+                    </div>
+
+                    {/* 4 nut FAQ ngan gon */}
+                    <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-slate-100">
+                      <span className="text-[11px] text-slate-400">Hỏi nhanh:</span>
+                      {[
+                        { short: 'Dịch vụ', text: COMPANY_FAQ_SUGGESTIONS[0].text },
+                        { short: 'Quy trình', text: COMPANY_FAQ_SUGGESTIONS[1].text },
+                        { short: 'Báo giá', text: COMPANY_FAQ_SUGGESTIONS[2].text },
+                        { short: 'Bảo hành', text: COMPANY_FAQ_SUGGESTIONS[3].text }
+                      ].map((faq) => (
+                        <button
+                          key={faq.short}
+                          type="button"
+                          disabled={creating}
+                          onClick={() =>
+                            startNewSession({
+                              initialMessage: faq.text,
+                              department: null,
+                              projectName: pendingProject || null
+                            })
+                          }
+                          className="px-2.5 py-0.5 rounded-full bg-violet-50 hover:bg-violet-100 border border-violet-200 text-[11px] font-medium text-violet-800 transition disabled:opacity-50"
+                        >
+                          {faq.short}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* O nhap tin nhan san sang ngay khi dang nhap */}
+              <form
+                onSubmit={handleNewChatFormSubmit}
+                className="p-3 border-t border-slate-200 bg-white flex items-center gap-2"
+              >
+                <input
+                  type="text"
+                  value={newChatText}
+                  disabled={creating}
+                  onChange={(e) => setNewChatText(e.target.value)}
+                  placeholder="Nhập câu hỏi cho Trợ lý ảo (ví dụ: báo giá làm web, quy trình triển khai, báo lỗi...)"
+                  className="flex-1 px-3.5 py-2.5 text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                />
+                <button
+                  type="submit"
+                  disabled={creating || !newChatText.trim()}
+                  className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium transition disabled:opacity-50"
+                >
+                  <Send className="w-4 h-4" />
+                  <span>{creating ? 'Đang gửi...' : 'Gửi'}</span>
+                </button>
+              </form>
+            </>
           ) : (
             <>
               <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between gap-3 bg-white">
-                <div>
-                  <div className="flex items-center gap-2">
-                    <span className="font-semibold text-sm text-slate-900">
-                      Phiên hỗ trợ #{activeSession.id}
-                    </span>
-                    {renderStatusBadge(activeSession)}
-                  </div>
-                  <div className="text-xs text-slate-500 mt-0.5">
-                    {activeSession.agentName ? (
-                      <span className="inline-flex items-center gap-1.5">
-                        Nhân viên: <strong>{activeSession.agentName}</strong>
-                        <span
-                          className={`inline-block w-2 h-2 rounded-full ${
-                            activeSession.agentOnline ? 'bg-emerald-500' : 'bg-slate-400'
-                          }`}
-                        />
-                        <span>{activeSession.agentOnline ? 'Online' : 'Offline'}</span>
+                <div className="flex items-center gap-2.5">
+                  <UserAvatar
+                    name={activeSession.agentName || 'Trợ lý ảo'}
+                    avatarUrl={activeSession.agentAvatarUrl}
+                    size="md"
+                    isOnline={activeSession.agentName ? activeSession.agentOnline : undefined}
+                  />
+                  <div>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="font-semibold text-sm text-slate-900">
+                        Phiên hỗ trợ #{activeSession.id}
                       </span>
-                    ) : (
-                      'Yêu cầu của bạn đang nằm trong hàng đợi...'
-                    )}
+                      {renderDeptBadge(activeSession.department)}
+                      {activeSession.projectName && (
+                        <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded border bg-slate-100 text-slate-700 border-slate-200">
+                          <Layers className="w-3 h-3 text-indigo-600" />
+                          {activeSession.projectName}
+                        </span>
+                      )}
+                      {renderStatusBadge(activeSession)}
+                    </div>
+                    <div className="text-xs text-slate-500 mt-0.5">
+                      {activeSession.agentName ? (
+                        <span className="inline-flex items-center gap-1.5">
+                          Phụ trách: <strong>{activeSession.agentName}</strong>
+                          <span>· {activeSession.agentOnline ? 'Đang hoạt động' : 'Ngoại tuyến'}</span>
+                          {activeSession.botActive && (
+                            <span className="text-amber-700 font-medium">
+                              · Chatbot đang hỗ trợ tạm
+                            </span>
+                          )}
+                        </span>
+                      ) : (
+                        'Đang trò chuyện với Trợ lý ảo · Chọn phòng ban bên dưới khi cần gặp nhân viên'
+                      )}
+                    </div>
                   </div>
                 </div>
 
@@ -378,6 +692,7 @@ export default function CustomerChatPage({ user, token, onLogout }) {
                 currentUserId={user.id}
                 typingUserName={typingBySession[activeSession.id]}
                 theme={chatTheme}
+                wallpaper={chatWallpaper}
                 sessionClosed={activeSession.status === 'CLOSED'}
                 searchQuery={showSearch ? searchQuery : ''}
                 activeMatchMsgId={activeMatchMsgId}
@@ -407,16 +722,51 @@ export default function CustomerChatPage({ user, token, onLogout }) {
                 />
               )}
 
-              {activeSession.status === 'WAITING' && (
+              {/* Thanh tuong tac khi chua chon phong ban: cho chon Du an + Ket noi phong ban */}
+              {activeSession.status !== 'CLOSED' && !activeSession.department && (
+                <div className="px-3 py-2 bg-indigo-50/80 border-t border-indigo-100 space-y-1.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-[11px] font-semibold text-indigo-800">
+                      Kết nối nhân viên phòng ban:
+                    </span>
+                    {DEPARTMENTS.map((dept) => (
+                      <button
+                        key={dept.code}
+                        type="button"
+                        disabled={Boolean(assigningDept)}
+                        onClick={() => handleAssignDepartment(dept.code)}
+                        className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full border text-[11px] font-semibold transition bg-white hover:shadow-sm disabled:opacity-50 ${dept.badgeCls}`}
+                      >
+                        {renderDeptIcon(dept.code, 'w-3 h-3')}
+                        {assigningDept === dept.code ? 'Đang kết nối...' : `${dept.shortLabel} · ${dept.label}`}
+                      </button>
+                    ))}
+                  </div>
+                  {!activeSession.projectName && (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-[11px] text-slate-600">Gắn dự án:</span>
+                      {projectOptions.map((proj) => (
+                        <button
+                          key={proj}
+                          type="button"
+                          onClick={() => handleUpdateProject(proj)}
+                          className="px-2 py-0.5 rounded-full bg-white hover:bg-slate-100 border border-slate-200 text-[10px] text-slate-700 transition"
+                        >
+                          {proj}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Thanh goi y Chatbot khi da phan cong phong ban nhung nhan vien chua nhan tin dau tien */}
+              {activeSession.status !== 'CLOSED' && activeSession.department && activeSession.botActive && activeDeptInfo && (
                 <div className="px-3 py-2 bg-violet-50/70 border-t border-violet-100 flex flex-wrap items-center gap-2">
                   <span className="text-[11px] font-medium text-violet-700">
-                    Gợi ý nhanh (Auto-Bot):
+                    Chatbot đang hỗ trợ tạm ({activeDeptInfo.shortLabel}) · Gợi ý nhanh:
                   </span>
-                  {[
-                    { label: '1. Giờ làm việc', text: '1' },
-                    { label: '2. Báo lỗi kỹ thuật', text: '2' },
-                    { label: '3. Gặp nhân viên trực tiếp', text: '3' }
-                  ].map((q) => (
+                  {activeDeptInfo.botSuggestions.map((q) => (
                     <button
                       key={q.text}
                       type="button"
@@ -443,6 +793,8 @@ export default function CustomerChatPage({ user, token, onLogout }) {
                 }
                 replyingTo={replyingTo}
                 editingMsg={editingMsg}
+                draft={draftsBySession[activeSession.id] || ''}
+                onDraftChange={setSessionDraft}
                 droppedBatch={droppedBatch}
                 onClearDroppedBatch={() => setDroppedBatch(null)}
                 onCancelReply={() => setReplyingTo(null)}
@@ -469,6 +821,12 @@ export default function CustomerChatPage({ user, token, onLogout }) {
       </div>
 
       <ImageLightbox image={previewImage} onClose={() => setPreviewImage(null)} />
+      <ProfileModal
+        isOpen={showProfile}
+        onClose={() => setShowProfile(false)}
+        user={user}
+        onUserUpdated={onUserUpdated}
+      />
     </div>
   );
 }

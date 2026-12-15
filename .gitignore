@@ -10,6 +10,10 @@ frontend/dist/
 scratch/
 *.log
 
+# Biến môi trường & API Keys (không commit lên Git)
+.env
+backend/appsettings.Development.json
+
 # Tài liệu nặng (tuỳ chọn giữ local)
 *.zip
 LT MMT-*/

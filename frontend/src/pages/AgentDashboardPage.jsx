@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Inbox, MessageSquare, CheckCircle2, X, Search, Star, Zap, FolderOpen, UploadCloud } from 'lucide-react';
+import { BellRing, MessageSquare, CheckCircle2, X, Search, Star, Zap, FolderOpen, UploadCloud, ArrowRightLeft, Layers, Bot } from 'lucide-react';
 import { quickRepliesApi, sessionsApi } from '../services/api';
 import { useLiveChat } from '../hooks/useLiveChat';
+import { DEPARTMENTS, getDepartmentInfo } from '../utils/departments';
+import { useToast } from '../context/ToastContext';
 import ConnectionStatusBar from '../components/ConnectionStatusBar';
 import ChatMessageList from '../components/ChatMessageList';
 import ChatComposer from '../components/ChatComposer';
@@ -12,8 +14,10 @@ import QuickReplyModal from '../components/QuickReplyModal';
 import ImageLightbox from '../components/ImageLightbox';
 import NetworkLogPanel from '../components/NetworkLogPanel';
 import ServerMonitorModal from '../components/ServerMonitorModal';
+import ProfileModal from '../components/ProfileModal';
+import UserAvatar from '../components/UserAvatar';
 
-export default function AgentDashboardPage({ user, token, onLogout }) {
+export default function AgentDashboardPage({ user, token, onUserUpdated, onLogout }) {
   const {
     sessions,
     setSessions,
@@ -25,11 +29,21 @@ export default function AgentDashboardPage({ user, token, onLogout }) {
     toggleSimulateOffline,
     logs,
     unreadCounts,
+    notifications,
+    unreadNotificationCount,
+    markNotificationRead,
+    markAllNotificationsRead,
+    draftsBySession,
+    setSessionDraft,
     soundEnabled,
     toggleSound,
     chatTheme,
     chatThemeId,
     setChatTheme,
+    chatWallpaper,
+    wallpaperId,
+    setWallpaper,
+    refreshSessions,
     setActiveSessionId,
     notifyTyping,
     sendMessage,
@@ -37,16 +51,18 @@ export default function AgentDashboardPage({ user, token, onLogout }) {
     editMessage,
     toggleReaction,
     togglePin
-  } = useLiveChat(user, token);
+  } = useLiveChat(user, token, onUserUpdated);
 
   // Ho tro nhan vien mo nhieu tab phien chat cung luc
   const [openTabIds, setOpenTabIds] = useState([]);
   const [selectedId, setSelectedId] = useState(null);
-  const [acceptingId, setAcceptingId] = useState(null);
+  const [transferring, setTransferring] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+  const { showToast } = useToast();
   const [showLogs, setShowLogs] = useState(false);
   const [showMonitor, setShowMonitor] = useState(false);
   const [showMediaDrawer, setShowMediaDrawer] = useState(false);
+  const [showProfile, setShowProfile] = useState(false);
 
   const [quickReplies, setQuickReplies] = useState([]);
   const [showQuickReplyModal, setShowQuickReplyModal] = useState(false);
@@ -64,9 +80,26 @@ export default function AgentDashboardPage({ user, token, onLogout }) {
   const [droppedBatch, setDroppedBatch] = useState(null);
   const dragCounterRef = useRef(0);
 
-  const waitingSessions = sessions.filter((s) => s.status === 'WAITING');
-  const activeSessions = sessions.filter((s) => s.status === 'ACTIVE' && s.agentId === user.id);
+  // Phan nhom cac phien duoc Round-Robin phan cong cho nhan vien nay
+  const pendingReplySessions = sessions.filter(
+    (s) => s.status === 'ACTIVE' && s.agentId === user.id && s.botActive
+  );
+  const activeSessions = sessions.filter(
+    (s) => s.status === 'ACTIVE' && s.agentId === user.id && !s.botActive
+  );
   const closedSessions = sessions.filter((s) => s.status === 'CLOSED' && s.agentId === user.id);
+
+  const renderDeptBadge = (code) => {
+    const info = getDepartmentInfo(code);
+    if (!info) return null;
+    return (
+      <span
+        className={`inline-flex items-center text-[10px] font-semibold px-1.5 py-0.5 rounded border shrink-0 ${info.badgeCls}`}
+      >
+        {info.shortLabel}
+      </span>
+    );
+  };
 
   const loadQuickReplies = useCallback(async () => {
     try {
@@ -100,10 +133,28 @@ export default function AgentDashboardPage({ user, token, onLogout }) {
     setJumpToMsgId(null);
   }, [selectedId, setActiveSessionId]);
 
-  const openSessionTab = (sessionId) => {
+  const openSessionTab = useCallback((sessionId) => {
+    if (!sessionId) return;
     setOpenTabIds((prev) => (prev.includes(sessionId) ? prev : [...prev, sessionId]));
     setSelectedId(sessionId);
-  };
+  }, []);
+
+  // Click vao thong bao tren nut Chuong -> danh dau da doc & mo thang doan chat tuong ung
+  const handleSelectNotification = useCallback(
+    async (notif) => {
+      if (!notif) return;
+      if (!notif.isRead) {
+        markNotificationRead(notif.id);
+      }
+      if (notif.sessionId) {
+        if (!sessions.some((s) => s.id === notif.sessionId)) {
+          await refreshSessions();
+        }
+        openSessionTab(notif.sessionId);
+      }
+    },
+    [markNotificationRead, openSessionTab, refreshSessions, sessions]
+  );
 
   const closeTabOnly = (e, sessionId) => {
     e.stopPropagation();
@@ -114,23 +165,35 @@ export default function AgentDashboardPage({ user, token, onLogout }) {
     }
   };
 
-  const handleAccept = async (sessionId) => {
+  const handleTransferSession = async (sessionId, targetDept) => {
+    if (!targetDept) return;
     setErrorMsg('');
-    setAcceptingId(sessionId);
+    setTransferring(true);
     try {
-      const accepted = await sessionsApi.accept(sessionId);
-      setSessions((prev) => prev.map((s) => (s.id === accepted.id ? accepted : s)));
-      openSessionTab(accepted.id);
+      const updated = await sessionsApi.transfer(sessionId, targetDept);
+      setSessions((prev) => prev.filter((s) => s.id !== updated.id));
+      setOpenTabIds((prev) => prev.filter((id) => id !== sessionId));
+      setSelectedId((prev) => (prev === sessionId ? null : prev));
+      showToast(
+        `Đã chuyển phiên #${updated.id} sang ${getDepartmentInfo(targetDept)?.shortLabel || targetDept} (${updated.agentName || 'nhân viên mới'})`,
+        'info'
+      );
     } catch (err) {
       setErrorMsg(err.message);
+      showToast(err.message, 'error', 4000);
     } finally {
-      setAcceptingId(null);
+      setTransferring(false);
     }
   };
 
   const handleCloseSession = async (sessionId) => {
-    const closed = await sessionsApi.close(sessionId);
-    setSessions((prev) => prev.map((s) => (s.id === closed.id ? closed : s)));
+    try {
+      const closed = await sessionsApi.close(sessionId);
+      setSessions((prev) => prev.map((s) => (s.id === closed.id ? closed : s)));
+      showToast(`Đã đóng phiên hỗ trợ #${closed.id}`, 'info');
+    } catch (err) {
+      showToast(err.message || 'Không thể đóng phiên chat', 'error');
+    }
   };
 
   const activeSession = sessions.find((s) => s.id === selectedId) || null;
@@ -211,9 +274,16 @@ export default function AgentDashboardPage({ user, token, onLogout }) {
         onToggleSound={toggleSound}
         chatThemeId={chatThemeId}
         onChangeTheme={setChatTheme}
+        wallpaperId={wallpaperId}
+        onChangeWallpaper={setWallpaper}
+        onOpenProfile={() => setShowProfile(true)}
         showLogs={showLogs}
         onToggleLogs={() => setShowLogs((v) => !v)}
         onOpenMonitor={() => setShowMonitor(true)}
+        notifications={notifications}
+        unreadNotificationCount={unreadNotificationCount}
+        onSelectNotification={handleSelectNotification}
+        onMarkAllNotificationsRead={markAllNotificationsRead}
         onLogout={onLogout}
       />
 
@@ -227,61 +297,81 @@ export default function AgentDashboardPage({ user, token, onLogout }) {
       )}
 
       <div className="flex-1 flex min-h-0">
-        {/* Cot trai: Hang doi khach cho + Danh sach phien cua nhan vien */}
+        {/* Cot trai: Phien moi phan cong (cho tra loi) + Dang ho tro + Da dong */}
         <aside className="w-80 bg-white border-r border-slate-200 flex flex-col shrink-0 overflow-y-auto">
-          {/* Hang doi cho tiep nhan */}
+          {/* Nhom 1: Phien moi duoc Round-Robin phan cong, Chatbot dang tiep tam */}
           <div className="p-3 border-b border-slate-200">
             <div className="flex items-center justify-between mb-2">
               <span className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-amber-700">
-                <Inbox className="w-3.5 h-3.5" /> Hàng đợi chờ ({waitingSessions.length})
+                <BellRing className="w-3.5 h-3.5" /> Mới phân công ({pendingReplySessions.length})
               </span>
             </div>
-            {waitingSessions.length === 0 ? (
-              <div className="text-xs text-slate-400 py-2">Không có khách hàng nào đang chờ.</div>
+            {pendingReplySessions.length === 0 ? (
+              <div className="text-xs text-slate-400 py-2">
+                Chưa có phiên mới nào đang chờ bạn vào trả lời.
+              </div>
             ) : (
               <div className="space-y-2">
-                {waitingSessions.map((s) => (
-                  <div
-                    key={s.id}
-                    className="p-2.5 rounded-xl border border-amber-200 bg-amber-50/60 space-y-2"
-                  >
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-1.5">
-                        <span
-                          className={`w-2 h-2 rounded-full ${
-                            s.customerOnline ? 'bg-emerald-500' : 'bg-slate-400'
-                          }`}
-                        />
-                        <span className="text-xs font-semibold text-slate-900">
-                          {s.customerName}
-                        </span>
-                      </div>
-                      <span className="text-[11px] text-slate-500">#{s.id}</span>
-                    </div>
-                    {s.lastMessage && (
-                      <p className="text-xs text-slate-600 line-clamp-2">{s.lastMessage}</p>
-                    )}
+                {pendingReplySessions.map((s) => {
+                  const unread = unreadCounts[s.id] || 0;
+                  return (
                     <button
+                      key={s.id}
                       type="button"
-                      disabled={acceptingId === s.id}
-                      onClick={() => handleAccept(s.id)}
-                      className="w-full py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-medium transition disabled:opacity-50"
+                      onClick={() => openSessionTab(s.id)}
+                      className={`w-full text-left p-2.5 rounded-xl border transition space-y-1.5 ${
+                        selectedId === s.id
+                          ? 'border-indigo-500 bg-indigo-50/70 ring-1 ring-indigo-300'
+                          : 'border-amber-200 bg-amber-50/60 hover:bg-amber-50'
+                      }`}
                     >
-                      {acceptingId === s.id ? 'Đang tiếp nhận...' : 'Tiếp nhận phiên này'}
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <UserAvatar
+                            name={s.customerName}
+                            avatarUrl={s.customerAvatarUrl}
+                            size="xs"
+                            isOnline={s.customerOnline}
+                          />
+                          <span className="text-xs font-semibold text-slate-900 truncate">
+                            {s.customerName}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-1 shrink-0">
+                          {renderDeptBadge(s.department)}
+                          {unread > 0 && (
+                            <span className="px-1.5 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-bold">
+                              {unread}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                      {s.projectName && (
+                        <div className="text-[10px] font-medium text-indigo-700 bg-white border border-indigo-100 rounded px-1.5 py-0.5 inline-block max-w-full truncate">
+                          {s.projectName}
+                        </div>
+                      )}
+                      {s.lastMessage && (
+                        <p className="text-[11px] text-slate-600 line-clamp-2">{s.lastMessage}</p>
+                      )}
+                      <div className="text-[10px] font-medium text-amber-800 flex items-center justify-between">
+                        <span>Chatbot đang tiếp tạm</span>
+                        <span className="text-indigo-700">Bấm để vào trả lời →</span>
+                      </div>
                     </button>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>
 
-          {/* Phien dang phu trach */}
+          {/* Nhom 2: Phien dang ho tro truc tiep */}
           <div className="p-3 border-b border-slate-200">
             <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-emerald-700 mb-2">
-              <MessageSquare className="w-3.5 h-3.5" /> Đang phụ trách ({activeSessions.length})
+              <MessageSquare className="w-3.5 h-3.5" /> Đang hỗ trợ ({activeSessions.length})
             </div>
             {activeSessions.length === 0 ? (
-              <div className="text-xs text-slate-400 py-2">Chưa tiếp nhận phiên nào.</div>
+              <div className="text-xs text-slate-400 py-2">Chưa có phiên nào đang trao đổi trực tiếp.</div>
             ) : (
               <div className="space-y-1.5">
                 {activeSessions.map((s) => {
@@ -298,15 +388,17 @@ export default function AgentDashboardPage({ user, token, onLogout }) {
                       }`}
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-1.5 min-w-0">
-                          <span
-                            className={`w-2 h-2 rounded-full shrink-0 ${
-                              s.customerOnline ? 'bg-emerald-500' : 'bg-slate-400'
-                            }`}
+                        <div className="flex items-center gap-2 min-w-0">
+                          <UserAvatar
+                            name={s.customerName}
+                            avatarUrl={s.customerAvatarUrl}
+                            size="xs"
+                            isOnline={s.customerOnline}
                           />
                           <span className="text-xs font-semibold text-slate-900 truncate">
                             {s.customerName}
                           </span>
+                          {renderDeptBadge(s.department)}
                         </div>
                         {unread > 0 && (
                           <span className="px-1.5 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-bold">
@@ -314,9 +406,21 @@ export default function AgentDashboardPage({ user, token, onLogout }) {
                           </span>
                         )}
                       </div>
-                      <div className="text-[11px] text-slate-500 truncate mt-0.5">
-                        #{s.id} · {s.lastMessage || 'Bắt đầu trao đổi...'}
-                      </div>
+                      {s.projectName && (
+                        <div className="text-[10px] font-medium text-indigo-700 mt-1 truncate">
+                          Dự án: {s.projectName}
+                        </div>
+                      )}
+                      {draftsBySession[s.id]?.trim() ? (
+                        <div className="text-[11px] text-slate-600 truncate mt-0.5">
+                          <span className="text-rose-600 font-semibold">[Nháp]</span>{' '}
+                          {draftsBySession[s.id]}
+                        </div>
+                      ) : (
+                        <div className="text-[11px] text-slate-500 truncate mt-0.5">
+                          #{s.id} · {s.lastMessage || 'Bắt đầu trao đổi...'}
+                        </div>
+                      )}
                     </button>
                   );
                 })}
@@ -403,6 +507,14 @@ export default function AgentDashboardPage({ user, token, onLogout }) {
                     <span>
                       #{s.id} {s.customerName}
                     </span>
+                    {!isSelected && draftsBySession[tabId]?.trim() && (
+                      <span
+                        className="px-1.5 py-0.2 rounded bg-amber-100 text-amber-700 text-[10px] font-semibold"
+                        title={`Bản nháp: ${draftsBySession[tabId]}`}
+                      >
+                        Nháp
+                      </span>
+                    )}
                     {unread > 0 && (
                       <span className="px-1.5 py-0.2 rounded-full bg-rose-600 text-white text-[10px]">
                         {unread}
@@ -428,30 +540,38 @@ export default function AgentDashboardPage({ user, token, onLogout }) {
                 Chưa chọn phiên chat nào
               </p>
               <p className="text-xs">
-                Hãy bấm &ldquo;Tiếp nhận phiên này&rdquo; ở hàng đợi hoặc chọn một phiên đang phụ trách ở cột trái.
+                Hãy bấm vào nút <strong>Thông báo</strong> trên góc phải hoặc chọn một phiên được phân công ở cột trái để bắt đầu trả lời khách hàng.
               </p>
             </div>
           ) : (
             <>
               <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between gap-3">
-                <div>
-                  <div className="flex items-center gap-2">
-                    <span className="font-semibold text-sm text-slate-900">
-                      Khách hàng: {activeSession.customerName}
-                    </span>
-                    <span className="text-xs text-slate-400">#{activeSession.id}</span>
-                  </div>
-                  <div className="text-xs text-slate-500 flex items-center gap-1.5 mt-0.5">
-                    <span
-                      className={`inline-block w-2 h-2 rounded-full ${
-                        activeSession.customerOnline ? 'bg-emerald-500' : 'bg-slate-400'
-                      }`}
-                    />
-                    <span>
+                <div className="flex items-center gap-2.5">
+                  <UserAvatar
+                    name={activeSession.customerName}
+                    avatarUrl={activeSession.customerAvatarUrl}
+                    size="md"
+                    isOnline={activeSession.customerOnline}
+                  />
+                  <div>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="font-semibold text-sm text-slate-900">
+                        Khách hàng: {activeSession.customerName}
+                      </span>
+                      {renderDeptBadge(activeSession.department)}
+                      {activeSession.projectName && (
+                        <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded border bg-slate-100 text-slate-700 border-slate-200">
+                          <Layers className="w-3 h-3 text-indigo-600" />
+                          {activeSession.projectName}
+                        </span>
+                      )}
+                      <span className="text-xs text-slate-400">#{activeSession.id}</span>
+                    </div>
+                    <div className="text-xs text-slate-500 mt-0.5">
                       {activeSession.customerOnline
                         ? 'Khách hàng đang Online'
                         : 'Khách hàng đang Offline / Tạm mất kết nối'}
-                    </span>
+                    </div>
                   </div>
                 </div>
 
@@ -497,16 +617,50 @@ export default function AgentDashboardPage({ user, token, onLogout }) {
                   </button>
 
                   {activeSession.status === 'ACTIVE' && (
-                    <button
-                      type="button"
-                      onClick={() => handleCloseSession(activeSession.id)}
-                      className="px-3 py-1.5 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-medium"
-                    >
-                      Đóng phiên chat
-                    </button>
+                    <>
+                      <div className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-slate-200 bg-slate-50 text-xs text-slate-700">
+                        <ArrowRightLeft className="w-3.5 h-3.5 text-slate-500" />
+                        <select
+                          aria-label="Chuyển bộ phận"
+                          disabled={transferring}
+                          defaultValue=""
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            e.target.value = '';
+                            if (val) handleTransferSession(activeSession.id, val);
+                          }}
+                          className="bg-transparent text-xs font-medium text-slate-700 focus:outline-none cursor-pointer"
+                        >
+                          <option value="" disabled>
+                            Chuyển bộ phận...
+                          </option>
+                          {DEPARTMENTS.filter((d) => d.code !== (activeSession.department || 'DEV')).map((d) => (
+                            <option key={d.code} value={d.code}>
+                              Chuyển sang {d.shortLabel} ({d.label})
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleCloseSession(activeSession.id)}
+                        className="px-3 py-1.5 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-medium"
+                      >
+                        Đóng phiên chat
+                      </button>
+                    </>
                   )}
                 </div>
               </div>
+
+              {activeSession.status === 'ACTIVE' && activeSession.botActive && (
+                <div className="px-4 py-2 bg-amber-50 border-b border-amber-200 text-xs text-amber-800 flex items-center gap-2">
+                  <Bot className="w-4 h-4 text-amber-600 shrink-0" />
+                  <span>
+                    Chatbot đang hỗ trợ tạm khách hàng. Hãy gửi tin nhắn đầu tiên để tiếp quản cuộc trò chuyện và dừng Chatbot.
+                  </span>
+                </div>
+              )}
 
               {showSearch && (
                 <ChatSearchBar
@@ -528,6 +682,7 @@ export default function AgentDashboardPage({ user, token, onLogout }) {
                 currentUserId={user.id}
                 typingUserName={typingBySession[activeSession.id]}
                 theme={chatTheme}
+                wallpaper={chatWallpaper}
                 sessionClosed={activeSession.status !== 'ACTIVE'}
                 searchQuery={showSearch ? searchQuery : ''}
                 activeMatchMsgId={activeMatchMsgId}
@@ -566,6 +721,8 @@ export default function AgentDashboardPage({ user, token, onLogout }) {
                 quickReplies={quickReplies}
                 replyingTo={replyingTo}
                 editingMsg={editingMsg}
+                draft={draftsBySession[activeSession.id] || ''}
+                onDraftChange={setSessionDraft}
                 droppedBatch={droppedBatch}
                 onClearDroppedBatch={() => setDroppedBatch(null)}
                 onCancelReply={() => setReplyingTo(null)}
@@ -600,6 +757,12 @@ export default function AgentDashboardPage({ user, token, onLogout }) {
         onRefresh={loadQuickReplies}
       />
       <ImageLightbox image={previewImage} onClose={() => setPreviewImage(null)} />
+      <ProfileModal
+        isOpen={showProfile}
+        onClose={() => setShowProfile(false)}
+        user={user}
+        onUserUpdated={onUserUpdated}
+      />
     </div>
   );
 }

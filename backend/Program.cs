@@ -6,6 +6,9 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using Npgsql;
 
+// Tu dong nap file .env (neu ton tai) de ca dotnet run local lan Docker deu nhan duoc GROQ_API_KEY
+LoadDotEnvIfExists();
+
 var builder = WebApplication.CreateBuilder(args);
 
 // Doc bien PORT dong do Render hoac Docker truyen vao
@@ -23,6 +26,7 @@ builder.Services.AddDbContext<AppDbContext>(options =>
 
 builder.Services.AddSingleton<JwtService>();
 builder.Services.AddSingleton<ConnectionManager>();
+builder.Services.AddSingleton<RoundRobinAssignerService>();
 builder.Services.AddSingleton<AutoReplyBotService>();
 builder.Services.AddSingleton<ChatWebSocketHandler>();
 builder.Services.AddHostedService<HeartbeatMonitorService>();
@@ -96,6 +100,36 @@ if (Directory.Exists(Path.Combine(app.Environment.ContentRootPath, "wwwroot")))
 
 app.Run();
 
+static void LoadDotEnvIfExists()
+{
+    var candidates = new[]
+    {
+        Path.Combine(Directory.GetCurrentDirectory(), ".env"),
+        Path.Combine(Directory.GetCurrentDirectory(), "..", ".env"),
+        Path.Combine(AppContext.BaseDirectory, ".env")
+    };
+
+    foreach (var path in candidates)
+    {
+        if (!File.Exists(path)) continue;
+        foreach (var rawLine in File.ReadAllLines(path))
+        {
+            var line = rawLine.Trim();
+            if (string.IsNullOrEmpty(line) || line.StartsWith('#')) continue;
+            var eqIdx = line.IndexOf('=');
+            if (eqIdx <= 0) continue;
+
+            var key = line[..eqIdx].Trim();
+            var value = line[(eqIdx + 1)..].Trim().Trim('"', '\'');
+            if (!string.IsNullOrEmpty(key) && string.IsNullOrEmpty(Environment.GetEnvironmentVariable(key)))
+            {
+                Environment.SetEnvironmentVariable(key, value);
+            }
+        }
+        break;
+    }
+}
+
 static string ResolveConnectionString(IConfiguration config)
 {
     var databaseUrl = Environment.GetEnvironmentVariable("DATABASE_URL");
@@ -141,7 +175,11 @@ static async Task InitializeDatabaseAsync(IServiceProvider services)
                     password_hash VARCHAR(255) NOT NULL,
                     full_name VARCHAR(100) NOT NULL,
                     role VARCHAR(20) NOT NULL CHECK (role IN ('CUSTOMER', 'AGENT')),
+                    department VARCHAR(20) CHECK (department IS NULL OR department IN ('DEV', 'BA', 'PM', 'QA')),
                     is_online BOOLEAN NOT NULL DEFAULT FALSE,
+                    avatar_data BYTEA,
+                    avatar_content_type VARCHAR(50),
+                    avatar_updated_at TIMESTAMPTZ,
                     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
                 );
 
@@ -150,6 +188,9 @@ static async Task InitializeDatabaseAsync(IServiceProvider services)
                     customer_id BIGINT NOT NULL REFERENCES users(id),
                     agent_id BIGINT REFERENCES users(id),
                     status VARCHAR(20) NOT NULL CHECK (status IN ('WAITING', 'ACTIVE', 'CLOSED')),
+                    department VARCHAR(20) CHECK (department IS NULL OR department IN ('DEV', 'BA', 'PM', 'QA')),
+                    project_name VARCHAR(120),
+                    bot_active BOOLEAN NOT NULL DEFAULT TRUE,
                     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
                     closed_at TIMESTAMPTZ,
                     rating SMALLINT CHECK (rating IS NULL OR (rating BETWEEN 1 AND 5)),
@@ -203,6 +244,35 @@ static async Task InitializeDatabaseAsync(IServiceProvider services)
                     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
                 );
 
+                CREATE TABLE IF NOT EXISTS notifications (
+                    id BIGSERIAL PRIMARY KEY,
+                    user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    session_id BIGINT REFERENCES chat_sessions(id) ON DELETE CASCADE,
+                    type VARCHAR(30) NOT NULL DEFAULT 'SESSION_ASSIGNED',
+                    title VARCHAR(150) NOT NULL,
+                    body TEXT NOT NULL,
+                    is_read BOOLEAN NOT NULL DEFAULT FALSE,
+                    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                );
+
+                CREATE TABLE IF NOT EXISTS customer_projects (
+                    id BIGSERIAL PRIMARY KEY,
+                    customer_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    name VARCHAR(120) NOT NULL,
+                    status_label VARCHAR(60) NOT NULL,
+                    summary VARCHAR(255),
+                    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                );
+
+                ALTER TABLE users ADD COLUMN IF NOT EXISTS department VARCHAR(20);
+                ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_data BYTEA;
+                ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_content_type VARCHAR(50);
+                ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_updated_at TIMESTAMPTZ;
+
+                ALTER TABLE chat_sessions ADD COLUMN IF NOT EXISTS department VARCHAR(20);
+                ALTER TABLE chat_sessions ALTER COLUMN department DROP NOT NULL;
+                ALTER TABLE chat_sessions ADD COLUMN IF NOT EXISTS project_name VARCHAR(120);
+                ALTER TABLE chat_sessions ADD COLUMN IF NOT EXISTS bot_active BOOLEAN NOT NULL DEFAULT TRUE;
                 ALTER TABLE chat_sessions ADD COLUMN IF NOT EXISTS rating SMALLINT;
                 ALTER TABLE chat_sessions ADD COLUMN IF NOT EXISTS rating_comment TEXT;
 
@@ -232,6 +302,28 @@ static async Task InitializeDatabaseAsync(IServiceProvider services)
                     END LOOP;
                     ALTER TABLE messages
                         ADD CONSTRAINT chk_messages_msg_type CHECK (msg_type IN ('TEXT', 'SYSTEM', 'IMAGE', 'FILE', 'VOICE'));
+
+                    FOR c_name IN
+                        SELECT conname FROM pg_constraint
+                        WHERE conrelid = 'users'::regclass
+                          AND contype = 'c'
+                          AND pg_get_constraintdef(oid) ILIKE '%department%'
+                    LOOP
+                        EXECUTE format('ALTER TABLE users DROP CONSTRAINT %I', c_name);
+                    END LOOP;
+                    ALTER TABLE users
+                        ADD CONSTRAINT chk_users_department CHECK (department IS NULL OR department IN ('DEV', 'BA', 'PM', 'QA'));
+
+                    FOR c_name IN
+                        SELECT conname FROM pg_constraint
+                        WHERE conrelid = 'chat_sessions'::regclass
+                          AND contype = 'c'
+                          AND pg_get_constraintdef(oid) ILIKE '%department%'
+                    LOOP
+                        EXECUTE format('ALTER TABLE chat_sessions DROP CONSTRAINT %I', c_name);
+                    END LOOP;
+                    ALTER TABLE chat_sessions
+                        ADD CONSTRAINT chk_chat_sessions_department CHECK (department IS NULL OR department IN ('DEV', 'BA', 'PM', 'QA'));
                 END $$;
 
                 CREATE INDEX IF NOT EXISTS idx_messages_session_id ON messages(session_id, id);
@@ -242,40 +334,61 @@ static async Task InitializeDatabaseAsync(IServiceProvider services)
                     ON message_reactions(message_id, user_id);
                 CREATE INDEX IF NOT EXISTS idx_attachments_session_id
                     ON attachments(session_id);
+                CREATE INDEX IF NOT EXISTS idx_notifications_user_created
+                    ON notifications(user_id, is_read, created_at DESC);
+                CREATE INDEX IF NOT EXISTS idx_customer_projects_customer_id
+                    ON customer_projects(customer_id);
             ");
 
             // Reset trang thai online ve false moi khi server khoi dong lai
             await db.Users.ExecuteUpdateAsync(s => s.SetProperty(u => u.IsOnline, false));
 
-            // Seed tai khoan mau de test/demo ngay lap tuc
-            if (!await db.Users.AnyAsync())
+            // Seed co dinh 7 nhan vien IT Outsource (1 PM, 1 BA, 3 Dev, 2 QA) + 1 khach hang mau
+            var seedUsers = new List<(string Username, string FullName, string Role, string? Department)>
             {
-                db.Users.AddRange(
-                    new User
+                ("pm1", "PM Hoàng Nam", UserRoles.Agent, SupportDepartments.Pm),
+                ("ba1", "BA Thu Trang", UserRoles.Agent, SupportDepartments.Ba),
+                ("dev1", "Dev Minh Quân", UserRoles.Agent, SupportDepartments.Dev),
+                ("dev2", "Dev Gia Huy", UserRoles.Agent, SupportDepartments.Dev),
+                ("dev3", "Dev Khánh Linh", UserRoles.Agent, SupportDepartments.Dev),
+                ("qa1", "QA Ngọc Ánh", UserRoles.Agent, SupportDepartments.Qa),
+                ("qa2", "QA Đức Anh", UserRoles.Agent, SupportDepartments.Qa),
+                ("customer1", "Khách hàng Thanh Tùng", UserRoles.Customer, null),
+                ("customer2", "Khách hàng Minh Anh", UserRoles.Customer, null)
+            };
+
+            var existingUsernames = await db.Users.Select(u => u.Username).ToListAsync();
+            var existingUserSet = new HashSet<string>(existingUsernames, StringComparer.OrdinalIgnoreCase);
+            var addedUsers = new List<User>();
+
+            foreach (var su in seedUsers)
+            {
+                if (!existingUserSet.Contains(su.Username))
+                {
+                    addedUsers.Add(new User
                     {
-                        Username = "agent1",
+                        Username = su.Username,
                         PasswordHash = BCrypt.Net.BCrypt.HashPassword("123456"),
-                        FullName = "Nhân viên Minh Anh",
-                        Role = UserRoles.Agent
-                    },
-                    new User
-                    {
-                        Username = "agent2",
-                        PasswordHash = BCrypt.Net.BCrypt.HashPassword("123456"),
-                        FullName = "Nhân viên Quốc Bảo",
-                        Role = UserRoles.Agent
-                    },
-                    new User
-                    {
-                        Username = "customer1",
-                        PasswordHash = BCrypt.Net.BCrypt.HashPassword("123456"),
-                        FullName = "Khách hàng Thanh Tùng",
-                        Role = UserRoles.Customer
-                    }
-                );
-                await db.SaveChangesAsync();
-                logger.LogInformation("Seeded default users: agent1, agent2, customer1 (password: 123456).");
+                        FullName = su.FullName,
+                        Role = su.Role,
+                        Department = su.Department
+                    });
+                }
             }
+
+            if (addedUsers.Count > 0)
+            {
+                db.Users.AddRange(addedUsers);
+                await db.SaveChangesAsync();
+                logger.LogInformation("Seeded {Count} default users (password: 123456).", addedUsers.Count);
+            }
+
+            // Dam bao cac tai khoan nhan vien cu (agent1/agent2) deu co bo phan mac dinh
+            await db.Users
+                .Where(u => u.Role == UserRoles.Agent && u.Username != AutoReplyBotService.BotUsername && u.Department == null)
+                .ExecuteUpdateAsync(s => s.SetProperty(
+                    u => u.Department,
+                    u => u.Username == "agent2" ? SupportDepartments.Ba : SupportDepartments.Dev));
 
             // Dam bao luon co tai khoan he thong system_bot cho Auto-Reply Bot
             if (!await db.Users.AnyAsync(u => u.Username == AutoReplyBotService.BotUsername))
@@ -293,6 +406,7 @@ static async Task InitializeDatabaseAsync(IServiceProvider services)
             }
 
             await SeedDefaultQuickRepliesAsync(db, logger);
+            await SeedCustomerProjectsAsync(db, logger);
 
             return;
         }
@@ -336,4 +450,33 @@ static async Task SeedDefaultQuickRepliesAsync(AppDbContext db, ILogger logger)
         await db.SaveChangesAsync();
         logger.LogInformation("Seeded {Count} default quick replies.", toAdd.Count);
     }
+}
+
+static async Task SeedCustomerProjectsAsync(AppDbContext db, ILogger logger)
+{
+    // Set cung 2 du an cho customer1; customer2 khong co du an nao (chi thay tuy chon Du an moi)
+    var customer1 = await db.Users.FirstOrDefaultAsync(u => u.Username == "customer1");
+    if (customer1 == null) return;
+
+    var hasProjects = await db.CustomerProjects.AnyAsync(p => p.CustomerId == customer1.Id);
+    if (hasProjects) return;
+
+    db.CustomerProjects.AddRange(
+        new CustomerProject
+        {
+            CustomerId = customer1.Id,
+            Name = "Web Bán Hàng ShopX",
+            StatusLabel = "Đang vận hành · Bảo hành",
+            Summary = "Website E-Commerce React/.NET, còn hạn bảo hành miễn phí đến 06/2027."
+        },
+        new CustomerProject
+        {
+            CustomerId = customer1.Id,
+            Name = "App Đặt Lịch MediCare",
+            StatusLabel = "Đang phát triển · Sprint 3",
+            Summary = "Ứng dụng Mobile Flutter đặt lịch khám, dự kiến UAT cuối tháng."
+        }
+    );
+    await db.SaveChangesAsync();
+    logger.LogInformation("Seeded 2 fixed projects for customer1.");
 }

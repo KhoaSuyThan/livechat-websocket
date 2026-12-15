@@ -96,24 +96,54 @@ export const authApi = {
       method: 'POST',
       body: JSON.stringify({ username, password })
     }),
-  register: (username, password, fullName, role) =>
+  register: (username, password, fullName, role, department = null) =>
     request('/api/auth/register', {
       method: 'POST',
-      body: JSON.stringify({ username, password, fullName, role })
+      body: JSON.stringify({ username, password, fullName, role, department })
     }),
-  me: () => request('/api/auth/me')
+  me: () => request('/api/auth/me'),
+  updateProfile: (fullName) =>
+    request('/api/auth/profile', {
+      method: 'PUT',
+      body: JSON.stringify({ fullName })
+    }),
+  uploadAvatar: (file) => uploadFile('/api/auth/avatar', file),
+  deleteAvatar: () =>
+    request('/api/auth/avatar', {
+      method: 'DELETE'
+    }),
+  changePassword: (currentPassword, newPassword) =>
+    request('/api/auth/change-password', {
+      method: 'POST',
+      body: JSON.stringify({ currentPassword, newPassword })
+    })
 };
 
 export const sessionsApi = {
   list: () => request('/api/sessions'),
-  create: (initialMessage) =>
+  create: (initialMessage = null, department = null, projectName = null) =>
     request('/api/sessions', {
       method: 'POST',
-      body: JSON.stringify({ initialMessage })
+      body: JSON.stringify({ initialMessage, department, projectName })
+    }),
+  assign: (sessionId, department, projectName = null) =>
+    request(`/api/sessions/${sessionId}/assign`, {
+      method: 'POST',
+      body: JSON.stringify({ department, projectName })
+    }),
+  updateProject: (sessionId, projectName) =>
+    request(`/api/sessions/${sessionId}/project`, {
+      method: 'POST',
+      body: JSON.stringify({ projectName })
     }),
   accept: (sessionId) =>
     request(`/api/sessions/${sessionId}/accept`, {
       method: 'POST'
+    }),
+  transfer: (sessionId, department) =>
+    request(`/api/sessions/${sessionId}/transfer`, {
+      method: 'POST',
+      body: JSON.stringify({ department })
     }),
   close: (sessionId) =>
     request(`/api/sessions/${sessionId}/close`, {
@@ -155,4 +185,20 @@ export const quickRepliesApi = {
 
 export const monitorApi = {
   getConnections: () => request('/api/monitor/connections')
+};
+
+export const notificationsApi = {
+  list: (limit = 30) => request(`/api/notifications?limit=${limit}`),
+  markRead: (id) =>
+    request(`/api/notifications/${id}/read`, {
+      method: 'POST'
+    }),
+  markAllRead: () =>
+    request('/api/notifications/read-all', {
+      method: 'POST'
+    })
+};
+
+export const projectsApi = {
+  mine: () => request('/api/projects/mine')
 };

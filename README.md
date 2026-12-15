@@ -125,9 +125,10 @@ flowchart LR
 
 | Vai trò | Tên đăng nhập | Mật khẩu | Ghi chú |
 | :--- | :---: | :---: | :--- |
-| Nhân viên 1 | `agent1` | `123456` | Tiếp nhận nhiều phiên, xem Live Monitor |
-| Nhân viên 2 | `agent2` | `123456` | Dùng để test nhiều nhân viên cùng online |
-| Khách hàng 1 | `customer1` | `123456` | Có thể tự đăng ký thêm khách hàng mới trên UI |
+| Kỹ thuật (Dev) | `dev1` | `123456` | Tiếp nhận báo lỗi / bug App, mặc định lọc hàng đợi `DEV` |
+| Phân tích nghiệp vụ (BA) | `ba1` | `123456` | Tiếp nhận yêu cầu thêm tính năng, mặc định lọc hàng đợi `BA` |
+| Quản lý dự án (PM) | `pm1` | `123456` | Tiếp nhận báo giá & tiến độ, mặc định lọc hàng đợi `PM` |
+| Khách hàng 1 | `customer1` | `123456` | Chọn bộ phận cần liên hệ khi mở hộp thoại, có thể đăng ký mới |
 
 ---
 

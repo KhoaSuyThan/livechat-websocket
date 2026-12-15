@@ -13,7 +13,7 @@ public class WebSocketConnection
     public string ConnectionId { get; } = Guid.NewGuid().ToString("N");
     public long UserId { get; init; }
     public string Role { get; init; } = string.Empty;
-    public string FullName { get; init; } = string.Empty;
+    public string FullName { get; set; } = string.Empty;
     public string RemoteIp { get; init; } = "unknown";
     public WebSocket Socket { get; init; } = null!;
     public SemaphoreSlim SendLock { get; } = new(1, 1);
@@ -87,6 +87,15 @@ public class ConnectionManager
     public void TouchHeartbeat(WebSocketConnection conn)
     {
         conn.LastHeartbeatUtc = DateTime.UtcNow;
+    }
+
+    public void UpdateUserFullName(long userId, string fullName)
+    {
+        if (!_userConnections.TryGetValue(userId, out var bucket)) return;
+        foreach (var conn in bucket.Values)
+        {
+            conn.FullName = fullName;
+        }
     }
 
     public IEnumerable<WebSocketConnection> GetTimedOutConnections(TimeSpan timeout)
