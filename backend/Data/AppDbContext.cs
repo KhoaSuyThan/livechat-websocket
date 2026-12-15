@@ -26,7 +26,11 @@ public class AppDbContext : DbContext
         modelBuilder.Entity<User>(entity =>
         {
             entity.HasIndex(u => u.Username).IsUnique();
-            entity.ToTable(t => t.HasCheckConstraint("chk_users_role", "role IN ('CUSTOMER', 'AGENT')"));
+            entity.ToTable(t =>
+            {
+                t.HasCheckConstraint("chk_users_role", "role IN ('CUSTOMER', 'AGENT')");
+                t.HasCheckConstraint("chk_users_department", "department IS NULL OR department IN ('DEV', 'BA', 'PM')");
+            });
         });
 
         modelBuilder.Entity<ChatSession>(entity =>
@@ -34,6 +38,7 @@ public class AppDbContext : DbContext
             entity.ToTable(t =>
             {
                 t.HasCheckConstraint("chk_chat_sessions_status", "status IN ('WAITING', 'ACTIVE', 'CLOSED')");
+                t.HasCheckConstraint("chk_chat_sessions_department", "department IN ('DEV', 'BA', 'PM')");
                 t.HasCheckConstraint("chk_chat_sessions_rating", "rating IS NULL OR (rating BETWEEN 1 AND 5)");
             });
             entity.HasOne(s => s.Customer)

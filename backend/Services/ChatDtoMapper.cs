@@ -23,7 +23,8 @@ public static class ChatDtoMapper
         user.Role,
         user.IsOnline,
         BuildAvatarUrl(user.Id, user.AvatarUpdatedAt),
-        user.CreatedAt
+        user.CreatedAt,
+        user.Department
     );
 
     public static AttachmentDto ToAttachmentDto(Attachment a) => new(

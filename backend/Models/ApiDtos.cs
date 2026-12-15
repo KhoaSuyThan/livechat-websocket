@@ -6,7 +6,8 @@ public record RegisterRequest(
     [Required, MinLength(3), MaxLength(50)] string Username,
     [Required, MinLength(4), MaxLength(100)] string Password,
     [Required, MinLength(2), MaxLength(100)] string FullName,
-    string? Role
+    string? Role,
+    string? Department = null
 );
 
 public record LoginRequest(
@@ -21,7 +22,8 @@ public record UserDto(
     string Role,
     bool IsOnline,
     string? AvatarUrl = null,
-    DateTime? CreatedAt = null
+    DateTime? CreatedAt = null,
+    string? Department = null
 );
 
 public record UpdateProfileRequest(
@@ -39,7 +41,12 @@ public record AuthResponse(
 );
 
 public record CreateSessionRequest(
-    string? InitialMessage
+    string? InitialMessage,
+    string? Department = null
+);
+
+public record TransferSessionRequest(
+    [Required] string Department
 );
 
 public record RateSessionRequest(
@@ -102,7 +109,8 @@ public record SessionDto(
     short? Rating = null,
     string? RatingComment = null,
     string? CustomerAvatarUrl = null,
-    string? AgentAvatarUrl = null
+    string? AgentAvatarUrl = null,
+    string Department = "DEV"
 );
 
 public record MessageDto(

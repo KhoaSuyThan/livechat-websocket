@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Inbox, MessageSquare, CheckCircle2, X, Search, Star, Zap, FolderOpen, UploadCloud } from 'lucide-react';
+import { Inbox, MessageSquare, CheckCircle2, X, Search, Star, Zap, FolderOpen, UploadCloud, ArrowRightLeft } from 'lucide-react';
 import { quickRepliesApi, sessionsApi } from '../services/api';
 import { useLiveChat } from '../hooks/useLiveChat';
+import { DEPARTMENTS, getDepartmentInfo } from '../utils/departments';
 import { useToast } from '../context/ToastContext';
 import ConnectionStatusBar from '../components/ConnectionStatusBar';
 import ChatMessageList from '../components/ChatMessageList';
@@ -50,7 +51,9 @@ export default function AgentDashboardPage({ user, token, onUserUpdated, onLogou
   // Ho tro nhan vien mo nhieu tab phien chat cung luc
   const [openTabIds, setOpenTabIds] = useState([]);
   const [selectedId, setSelectedId] = useState(null);
+  const [deptFilter, setDeptFilter] = useState(() => user?.department || 'ALL');
   const [acceptingId, setAcceptingId] = useState(null);
+  const [transferring, setTransferring] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const { showToast } = useToast();
   const [showLogs, setShowLogs] = useState(false);
@@ -74,9 +77,24 @@ export default function AgentDashboardPage({ user, token, onUserUpdated, onLogou
   const [droppedBatch, setDroppedBatch] = useState(null);
   const dragCounterRef = useRef(0);
 
-  const waitingSessions = sessions.filter((s) => s.status === 'WAITING');
+  const allWaitingSessions = sessions.filter((s) => s.status === 'WAITING');
+  const waitingSessions =
+    deptFilter === 'ALL'
+      ? allWaitingSessions
+      : allWaitingSessions.filter((s) => (s.department || 'DEV') === deptFilter);
   const activeSessions = sessions.filter((s) => s.status === 'ACTIVE' && s.agentId === user.id);
   const closedSessions = sessions.filter((s) => s.status === 'CLOSED' && s.agentId === user.id);
+
+  const renderDeptBadge = (code) => {
+    const info = getDepartmentInfo(code);
+    return (
+      <span
+        className={`inline-flex items-center text-[10px] font-semibold px-1.5 py-0.5 rounded border shrink-0 ${info.badgeCls}`}
+      >
+        {info.shortLabel}
+      </span>
+    );
+  };
 
   const loadQuickReplies = useCallback(async () => {
     try {
@@ -137,6 +155,27 @@ export default function AgentDashboardPage({ user, token, onUserUpdated, onLogou
       showToast(err.message, 'error', 4000);
     } finally {
       setAcceptingId(null);
+    }
+  };
+
+  const handleTransferSession = async (sessionId, targetDept) => {
+    if (!targetDept) return;
+    setErrorMsg('');
+    setTransferring(true);
+    try {
+      const updated = await sessionsApi.transfer(sessionId, targetDept);
+      setSessions((prev) => prev.map((s) => (s.id === updated.id ? updated : s)));
+      setOpenTabIds((prev) => prev.filter((id) => id !== sessionId));
+      setSelectedId((prev) => (prev === sessionId ? null : prev));
+      showToast(
+        `Đã chuyển phiên #${updated.id} sang bộ phận ${getDepartmentInfo(targetDept).shortLabel}`,
+        'info'
+      );
+    } catch (err) {
+      setErrorMsg(err.message);
+      showToast(err.message, 'error', 4000);
+    } finally {
+      setTransferring(false);
     }
   };
 
@@ -253,11 +292,38 @@ export default function AgentDashboardPage({ user, token, onUserUpdated, onLogou
           <div className="p-3 border-b border-slate-200">
             <div className="flex items-center justify-between mb-2">
               <span className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-amber-700">
-                <Inbox className="w-3.5 h-3.5" /> Hàng đợi chờ ({waitingSessions.length})
+                <Inbox className="w-3.5 h-3.5" /> Hàng đợi chờ ({waitingSessions.length}/{allWaitingSessions.length})
               </span>
             </div>
+            <div className="flex flex-wrap gap-1 mb-2.5">
+              {[
+                { code: 'ALL', label: 'Tất cả', count: allWaitingSessions.length },
+                ...DEPARTMENTS.map((d) => ({
+                  code: d.code,
+                  label: d.shortLabel,
+                  count: allWaitingSessions.filter((s) => (s.department || 'DEV') === d.code).length
+                }))
+              ].map((tab) => (
+                <button
+                  key={tab.code}
+                  type="button"
+                  onClick={() => setDeptFilter(tab.code)}
+                  className={`px-2 py-0.5 rounded-full text-[11px] font-medium border transition ${
+                    deptFilter === tab.code
+                      ? 'bg-indigo-600 text-white border-indigo-600'
+                      : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                  }`}
+                >
+                  {tab.label} ({tab.count})
+                </button>
+              ))}
+            </div>
             {waitingSessions.length === 0 ? (
-              <div className="text-xs text-slate-400 py-2">Không có khách hàng nào đang chờ.</div>
+              <div className="text-xs text-slate-400 py-2">
+                {allWaitingSessions.length === 0
+                  ? 'Không có khách hàng nào đang chờ.'
+                  : 'Không có khách chờ thuộc bộ phận đang lọc.'}
+              </div>
             ) : (
               <div className="space-y-2">
                 {waitingSessions.map((s) => (
@@ -277,7 +343,10 @@ export default function AgentDashboardPage({ user, token, onUserUpdated, onLogou
                           {s.customerName}
                         </span>
                       </div>
-                      <span className="text-[11px] text-slate-500">#{s.id}</span>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {renderDeptBadge(s.department)}
+                        <span className="text-[11px] text-slate-500">#{s.id}</span>
+                      </div>
                     </div>
                     {s.lastMessage && (
                       <p className="text-xs text-slate-600 line-clamp-2">{s.lastMessage}</p>
@@ -329,6 +398,7 @@ export default function AgentDashboardPage({ user, token, onUserUpdated, onLogou
                           <span className="text-xs font-semibold text-slate-900 truncate">
                             {s.customerName}
                           </span>
+                          {renderDeptBadge(s.department)}
                         </div>
                         {unread > 0 && (
                           <span className="px-1.5 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-bold">
@@ -479,10 +549,11 @@ export default function AgentDashboardPage({ user, token, onUserUpdated, onLogou
                     isOnline={activeSession.customerOnline}
                   />
                   <div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2 flex-wrap">
                       <span className="font-semibold text-sm text-slate-900">
                         Khách hàng: {activeSession.customerName}
                       </span>
+                      {renderDeptBadge(activeSession.department)}
                       <span className="text-xs text-slate-400">#{activeSession.id}</span>
                     </div>
                     <div className="text-xs text-slate-500 mt-0.5">
@@ -535,13 +606,38 @@ export default function AgentDashboardPage({ user, token, onUserUpdated, onLogou
                   </button>
 
                   {activeSession.status === 'ACTIVE' && (
-                    <button
-                      type="button"
-                      onClick={() => handleCloseSession(activeSession.id)}
-                      className="px-3 py-1.5 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-medium"
-                    >
-                      Đóng phiên chat
-                    </button>
+                    <>
+                      <div className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-slate-200 bg-slate-50 text-xs text-slate-700">
+                        <ArrowRightLeft className="w-3.5 h-3.5 text-slate-500" />
+                        <select
+                          aria-label="Chuyển bộ phận"
+                          disabled={transferring}
+                          defaultValue=""
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            e.target.value = '';
+                            if (val) handleTransferSession(activeSession.id, val);
+                          }}
+                          className="bg-transparent text-xs font-medium text-slate-700 focus:outline-none cursor-pointer"
+                        >
+                          <option value="" disabled>
+                            Chuyển bộ phận...
+                          </option>
+                          {DEPARTMENTS.filter((d) => d.code !== (activeSession.department || 'DEV')).map((d) => (
+                            <option key={d.code} value={d.code}>
+                              Chuyển sang {d.shortLabel} ({d.label})
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleCloseSession(activeSession.id)}
+                        className="px-3 py-1.5 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-medium"
+                      >
+                        Đóng phiên chat
+                      </button>
+                    </>
                   )}
                 </div>
               </div>

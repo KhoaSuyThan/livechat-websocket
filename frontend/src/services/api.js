@@ -96,10 +96,10 @@ export const authApi = {
       method: 'POST',
       body: JSON.stringify({ username, password })
     }),
-  register: (username, password, fullName, role) =>
+  register: (username, password, fullName, role, department = null) =>
     request('/api/auth/register', {
       method: 'POST',
-      body: JSON.stringify({ username, password, fullName, role })
+      body: JSON.stringify({ username, password, fullName, role, department })
     }),
   me: () => request('/api/auth/me'),
   updateProfile: (fullName) =>
@@ -121,14 +121,19 @@ export const authApi = {
 
 export const sessionsApi = {
   list: () => request('/api/sessions'),
-  create: (initialMessage) =>
+  create: (initialMessage, department = 'DEV') =>
     request('/api/sessions', {
       method: 'POST',
-      body: JSON.stringify({ initialMessage })
+      body: JSON.stringify({ initialMessage, department })
     }),
   accept: (sessionId) =>
     request(`/api/sessions/${sessionId}/accept`, {
       method: 'POST'
+    }),
+  transfer: (sessionId, department) =>
+    request(`/api/sessions/${sessionId}/transfer`, {
+      method: 'POST',
+      body: JSON.stringify({ department })
     }),
   close: (sessionId) =>
     request(`/api/sessions/${sessionId}/close`, {

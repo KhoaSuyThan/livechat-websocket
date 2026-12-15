@@ -11,6 +11,7 @@ import {
   Palette
 } from 'lucide-react';
 import { CHAT_THEMES, CHAT_WALLPAPERS } from '../utils/theme';
+import { getDepartmentInfo } from '../utils/departments';
 import UserAvatar from './UserAvatar';
 
 /**
@@ -85,11 +86,20 @@ export default function ConnectionStatusBar({
           isOnline={wsStatus === 'CONNECTED'}
         />
         <div>
-          <div className="font-semibold text-slate-900 text-sm leading-tight flex items-center gap-1.5">
+          <div className="font-semibold text-slate-900 text-sm leading-tight flex items-center gap-1.5 flex-wrap">
             <span>{user.fullName}</span>
             <span className="text-[11px] font-normal px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700">
               {user.role === 'AGENT' ? 'Nhân viên' : 'Khách hàng'}
             </span>
+            {user.role === 'AGENT' && user.department && (
+              <span
+                className={`text-[11px] font-semibold px-1.5 py-0.5 rounded border ${
+                  getDepartmentInfo(user.department).badgeCls
+                }`}
+              >
+                {getDepartmentInfo(user.department).shortLabel} · {getDepartmentInfo(user.department).label}
+              </span>
+            )}
           </div>
           <div className="text-[11px] text-slate-500 group-hover:text-indigo-600 transition">
             @{user.username} · Bấm để sửa hồ sơ & Avatar

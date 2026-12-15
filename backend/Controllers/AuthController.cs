@@ -49,12 +49,17 @@ public class AuthController : ControllerBase
             ? UserRoles.Agent
             : UserRoles.Customer;
 
+        var normalizedDepartment = normalizedRole == UserRoles.Agent
+            ? SupportDepartments.Normalize(request.Department)
+            : null;
+
         var user = new User
         {
             Username = username,
             PasswordHash = BCrypt.Net.BCrypt.HashPassword(request.Password),
             FullName = request.FullName.Trim(),
             Role = normalizedRole,
+            Department = normalizedDepartment,
             IsOnline = false,
             CreatedAt = DateTime.UtcNow
         };

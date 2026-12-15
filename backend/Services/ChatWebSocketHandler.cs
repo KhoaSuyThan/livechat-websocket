@@ -424,7 +424,7 @@ public class ChatWebSocketHandler
             var botUser = await db.Users.FirstOrDefaultAsync(u => u.Username == AutoReplyBotService.BotUsername);
             if (botUser != null)
             {
-                var replyText = _botService.GenerateReply(content);
+                var replyText = _botService.GenerateReply(content, session.Department);
                 var botMsg = new Message
                 {
                     SessionId = session.Id,
@@ -926,7 +926,8 @@ public class ChatWebSocketHandler
                 s.Rating,
                 s.RatingComment,
                 ChatDtoMapper.BuildAvatarUrl(s.CustomerId, s.Customer?.AvatarUpdatedAt),
-                s.AgentId.HasValue ? ChatDtoMapper.BuildAvatarUrl(s.AgentId.Value, s.Agent?.AvatarUpdatedAt) : null
+                s.AgentId.HasValue ? ChatDtoMapper.BuildAvatarUrl(s.AgentId.Value, s.Agent?.AvatarUpdatedAt) : null,
+                s.Department
             ));
         }
 
