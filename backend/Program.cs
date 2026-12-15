@@ -141,6 +141,7 @@ static async Task InitializeDatabaseAsync(IServiceProvider services)
                     password_hash VARCHAR(255) NOT NULL,
                     full_name VARCHAR(100) NOT NULL,
                     role VARCHAR(20) NOT NULL CHECK (role IN ('CUSTOMER', 'AGENT')),
+                    department VARCHAR(20) CHECK (department IS NULL OR department IN ('DEV', 'BA', 'PM')),
                     is_online BOOLEAN NOT NULL DEFAULT FALSE,
                     avatar_data BYTEA,
                     avatar_content_type VARCHAR(50),
@@ -153,6 +154,7 @@ static async Task InitializeDatabaseAsync(IServiceProvider services)
                     customer_id BIGINT NOT NULL REFERENCES users(id),
                     agent_id BIGINT REFERENCES users(id),
                     status VARCHAR(20) NOT NULL CHECK (status IN ('WAITING', 'ACTIVE', 'CLOSED')),
+                    department VARCHAR(20) NOT NULL DEFAULT 'DEV' CHECK (department IN ('DEV', 'BA', 'PM')),
                     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
                     closed_at TIMESTAMPTZ,
                     rating SMALLINT CHECK (rating IS NULL OR (rating BETWEEN 1 AND 5)),
@@ -206,10 +208,12 @@ static async Task InitializeDatabaseAsync(IServiceProvider services)
                     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
                 );
 
+                ALTER TABLE users ADD COLUMN IF NOT EXISTS department VARCHAR(20);
                 ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_data BYTEA;
                 ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_content_type VARCHAR(50);
                 ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_updated_at TIMESTAMPTZ;
 
+                ALTER TABLE chat_sessions ADD COLUMN IF NOT EXISTS department VARCHAR(20) NOT NULL DEFAULT 'DEV';
                 ALTER TABLE chat_sessions ADD COLUMN IF NOT EXISTS rating SMALLINT;
                 ALTER TABLE chat_sessions ADD COLUMN IF NOT EXISTS rating_comment TEXT;
 
@@ -254,35 +258,49 @@ static async Task InitializeDatabaseAsync(IServiceProvider services)
             // Reset trang thai online ve false moi khi server khoi dong lai
             await db.Users.ExecuteUpdateAsync(s => s.SetProperty(u => u.IsOnline, false));
 
-            // Seed tai khoan mau de test/demo ngay lap tuc
-            if (!await db.Users.AnyAsync())
+            // Seed tai khoan mau theo 3 bo phan (DEV, BA, PM) + tai khoan cu de tuong thich nguoc
+            var seedUsers = new List<(string Username, string FullName, string Role, string? Department)>
             {
-                db.Users.AddRange(
-                    new User
+                ("dev1", "Kỹ thuật Minh Quân", UserRoles.Agent, SupportDepartments.Dev),
+                ("ba1", "BA Thu Trang", UserRoles.Agent, SupportDepartments.Ba),
+                ("pm1", "PM Hoàng Nam", UserRoles.Agent, SupportDepartments.Pm),
+                ("agent1", "Nhân viên Minh Anh", UserRoles.Agent, SupportDepartments.Dev),
+                ("agent2", "Nhân viên Quốc Bảo", UserRoles.Agent, SupportDepartments.Ba),
+                ("customer1", "Khách hàng Thanh Tùng", UserRoles.Customer, null)
+            };
+
+            var existingUsernames = await db.Users.Select(u => u.Username).ToListAsync();
+            var existingUserSet = new HashSet<string>(existingUsernames, StringComparer.OrdinalIgnoreCase);
+            var addedUsers = new List<User>();
+
+            foreach (var su in seedUsers)
+            {
+                if (!existingUserSet.Contains(su.Username))
+                {
+                    addedUsers.Add(new User
                     {
-                        Username = "agent1",
+                        Username = su.Username,
                         PasswordHash = BCrypt.Net.BCrypt.HashPassword("123456"),
-                        FullName = "Nhân viên Minh Anh",
-                        Role = UserRoles.Agent
-                    },
-                    new User
-                    {
-                        Username = "agent2",
-                        PasswordHash = BCrypt.Net.BCrypt.HashPassword("123456"),
-                        FullName = "Nhân viên Quốc Bảo",
-                        Role = UserRoles.Agent
-                    },
-                    new User
-                    {
-                        Username = "customer1",
-                        PasswordHash = BCrypt.Net.BCrypt.HashPassword("123456"),
-                        FullName = "Khách hàng Thanh Tùng",
-                        Role = UserRoles.Customer
-                    }
-                );
-                await db.SaveChangesAsync();
-                logger.LogInformation("Seeded default users: agent1, agent2, customer1 (password: 123456).");
+                        FullName = su.FullName,
+                        Role = su.Role,
+                        Department = su.Department
+                    });
+                }
             }
+
+            if (addedUsers.Count > 0)
+            {
+                db.Users.AddRange(addedUsers);
+                await db.SaveChangesAsync();
+                logger.LogInformation("Seeded {Count} default users (password: 123456).", addedUsers.Count);
+            }
+
+            // Dam bao cac tai khoan nhan vien cu (agent1/agent2) deu co bo phan mac dinh
+            await db.Users
+                .Where(u => u.Role == UserRoles.Agent && u.Username != AutoReplyBotService.BotUsername && u.Department == null)
+                .ExecuteUpdateAsync(s => s.SetProperty(
+                    u => u.Department,
+                    u => u.Username == "agent2" ? SupportDepartments.Ba : SupportDepartments.Dev));
 
             // Dam bao luon co tai khoan he thong system_bot cho Auto-Reply Bot
             if (!await db.Users.AnyAsync(u => u.Username == AutoReplyBotService.BotUsername))

@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { PlusCircle, CheckCircle2, Clock, XCircle, Search, FolderOpen, UploadCloud } from 'lucide-react';
+import { PlusCircle, CheckCircle2, Clock, XCircle, Search, FolderOpen, UploadCloud, Bug, Sparkles, Briefcase } from 'lucide-react';
 import { sessionsApi } from '../services/api';
 import { useLiveChat } from '../hooks/useLiveChat';
+import { DEPARTMENTS, getDepartmentInfo } from '../utils/departments';
 import { useToast } from '../context/ToastContext';
 import ConnectionStatusBar from '../components/ConnectionStatusBar';
 import ChatMessageList from '../components/ChatMessageList';
@@ -45,6 +46,7 @@ export default function CustomerChatPage({ user, token, onUserUpdated, onLogout 
   } = useLiveChat(user, token, onUserUpdated);
 
   const [selectedId, setSelectedId] = useState(null);
+  const [selectedDepartment, setSelectedDepartment] = useState('DEV');
   const [initialQuestion, setInitialQuestion] = useState('');
   const [creating, setCreating] = useState(false);
   const [showLogs, setShowLogs] = useState(false);
@@ -119,19 +121,40 @@ export default function CustomerChatPage({ user, token, onUserUpdated, onLogout 
     e.preventDefault();
     setCreating(true);
     try {
-      const created = await sessionsApi.create(initialQuestion.trim() || null);
+      const created = await sessionsApi.create(initialQuestion.trim() || null, selectedDepartment);
       setSessions((prev) => {
         if (prev.some((s) => s.id === created.id)) return prev;
         return [created, ...prev];
       });
       setSelectedId(created.id);
       setInitialQuestion('');
-      showToast(`Đã mở phiên hỗ trợ #${created.id}`, 'success');
+      showToast(
+        `Đã mở phiên #${created.id} gửi tới bộ phận ${getDepartmentInfo(created.department).shortLabel}`,
+        'success'
+      );
     } catch (err) {
       showToast(err.message || 'Không thể tạo phiên hỗ trợ', 'error');
     } finally {
       setCreating(false);
     }
+  };
+
+  const renderDeptIcon = (code, cls = 'w-4 h-4') => {
+    if (code === 'BA') return <Sparkles className={cls} />;
+    if (code === 'PM') return <Briefcase className={cls} />;
+    return <Bug className={cls} />;
+  };
+
+  const renderDeptBadge = (code) => {
+    const info = getDepartmentInfo(code);
+    return (
+      <span
+        className={`inline-flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.5 rounded border ${info.badgeCls}`}
+      >
+        {renderDeptIcon(info.code, 'w-3 h-3')}
+        {info.shortLabel}
+      </span>
+    );
   };
 
   const handleCloseSession = async () => {
@@ -232,11 +255,41 @@ export default function CustomerChatPage({ user, token, onUserUpdated, onLogout 
             </h2>
             {!hasOpenSession && (
               <form onSubmit={handleCreateSession} className="space-y-2">
+                <div>
+                  <div className="text-[11px] font-medium text-slate-600 mb-1.5">
+                    Chọn bộ phận cần liên hệ:
+                  </div>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {DEPARTMENTS.map((dept) => {
+                      const active = selectedDepartment === dept.code;
+                      return (
+                        <button
+                          key={dept.code}
+                          type="button"
+                          onClick={() => setSelectedDepartment(dept.code)}
+                          className={`flex flex-col items-center justify-center gap-0.5 py-1.5 px-1 rounded-lg border text-[11px] font-medium transition ${
+                            active
+                              ? dept.activeCardCls + ' text-slate-900'
+                              : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                          }`}
+                          title={dept.description}
+                        >
+                          {renderDeptIcon(dept.code, 'w-3.5 h-3.5')}
+                          <span>{dept.shortLabel}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <p className="text-[10px] text-slate-500 mt-1 leading-snug">
+                    <strong>{getDepartmentInfo(selectedDepartment).title}:</strong>{' '}
+                    {getDepartmentInfo(selectedDepartment).description}
+                  </p>
+                </div>
                 <input
                   type="text"
                   value={initialQuestion}
                   onChange={(e) => setInitialQuestion(e.target.value)}
-                  placeholder="Nội dung cần hỗ trợ (tùy chọn)..."
+                  placeholder="Mô tả ngắn vấn đề (tùy chọn)..."
                   className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
                 />
                 <button
@@ -245,7 +298,9 @@ export default function CustomerChatPage({ user, token, onUserUpdated, onLogout 
                   className="w-full inline-flex items-center justify-center gap-1.5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-medium"
                 >
                   <PlusCircle className="w-4 h-4" />
-                  {creating ? 'Đang tạo phiên...' : 'Bắt đầu phiên hỗ trợ mới'}
+                  {creating
+                    ? 'Đang tạo phiên...'
+                    : `Liên hệ bộ phận ${getDepartmentInfo(selectedDepartment).shortLabel}`}
                 </button>
               </form>
             )}
@@ -277,6 +332,7 @@ export default function CustomerChatPage({ user, token, onUserUpdated, onLogout 
                       isOnline={s.agentName ? s.agentOnline : undefined}
                     />
                     <span className="text-xs font-semibold text-slate-800 truncate">Phiên #{s.id}</span>
+                    {renderDeptBadge(s.department)}
                   </div>
                   {renderStatusBadge(s)}
                 </div>
@@ -316,11 +372,74 @@ export default function CustomerChatPage({ user, token, onUserUpdated, onLogout 
           )}
 
           {!activeSession ? (
-            <div className="flex-1 flex flex-col items-center justify-center text-slate-500 p-6 text-center">
-              <p className="text-sm font-medium mb-1">Chào mừng {user.fullName}!</p>
-              <p className="text-xs text-slate-400">
-                Nhấn &ldquo;Bắt đầu phiên hỗ trợ mới&rdquo; ở cột bên trái để kết nối với nhân viên trực tuyến.
-              </p>
+            <div className="flex-1 flex flex-col items-center justify-center p-6 overflow-y-auto bg-slate-50/60">
+              <div className="w-full max-w-xl bg-white rounded-2xl border border-slate-200 shadow-sm p-6">
+                <h2 className="text-base font-bold text-slate-900 mb-1">
+                  Xin chào {user.fullName}, bạn cần hỗ trợ vấn đề gì về App?
+                </h2>
+                <p className="text-xs text-slate-500 mb-4">
+                  Chọn đúng bộ phận chuyên môn để hệ thống kết nối bạn với nhân viên phù hợp nhất.
+                </p>
+
+                <form onSubmit={handleCreateSession} className="space-y-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    {DEPARTMENTS.map((dept) => {
+                      const active = selectedDepartment === dept.code;
+                      return (
+                        <button
+                          key={dept.code}
+                          type="button"
+                          onClick={() => setSelectedDepartment(dept.code)}
+                          className={`text-left p-3 rounded-xl border transition ${
+                            active
+                              ? dept.activeCardCls
+                              : 'border-slate-200 hover:border-slate-300 bg-white'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between mb-1.5">
+                            <span
+                              className={`inline-flex items-center gap-1 text-xs font-bold px-2 py-0.5 rounded border ${dept.badgeCls}`}
+                            >
+                              {renderDeptIcon(dept.code, 'w-3.5 h-3.5')}
+                              {dept.shortLabel}
+                            </span>
+                          </div>
+                          <div className="text-xs font-semibold text-slate-900 mb-0.5">
+                            {dept.title}
+                          </div>
+                          <div className="text-[11px] text-slate-500 leading-snug">
+                            {dept.description}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 mb-1">
+                      Mô tả ngắn nội dung cần hỗ trợ (tùy chọn)
+                    </label>
+                    <input
+                      type="text"
+                      value={initialQuestion}
+                      onChange={(e) => setInitialQuestion(e.target.value)}
+                      placeholder="Ví dụ: App bị văng khi mở màn hình thanh toán..."
+                      className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    />
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={creating}
+                    className="w-full inline-flex items-center justify-center gap-2 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium transition disabled:opacity-50"
+                  >
+                    <PlusCircle className="w-4 h-4" />
+                    {creating
+                      ? 'Đang mở hộp thoại hỗ trợ...'
+                      : `Bắt đầu chat với bộ phận ${getDepartmentInfo(selectedDepartment).shortLabel} (${getDepartmentInfo(selectedDepartment).label})`}
+                  </button>
+                </form>
+              </div>
             </div>
           ) : (
             <>
@@ -333,10 +452,11 @@ export default function CustomerChatPage({ user, token, onUserUpdated, onLogout 
                     isOnline={activeSession.agentName ? activeSession.agentOnline : undefined}
                   />
                   <div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2 flex-wrap">
                       <span className="font-semibold text-sm text-slate-900">
                         Phiên hỗ trợ #{activeSession.id}
                       </span>
+                      {renderDeptBadge(activeSession.department)}
                       {renderStatusBadge(activeSession)}
                     </div>
                     <div className="text-xs text-slate-500 mt-0.5">
@@ -448,13 +568,9 @@ export default function CustomerChatPage({ user, token, onUserUpdated, onLogout 
               {activeSession.status === 'WAITING' && (
                 <div className="px-3 py-2 bg-violet-50/70 border-t border-violet-100 flex flex-wrap items-center gap-2">
                   <span className="text-[11px] font-medium text-violet-700">
-                    Gợi ý nhanh (Auto-Bot):
+                    Gợi ý nhanh ({getDepartmentInfo(activeSession.department).shortLabel} · Auto-Bot):
                   </span>
-                  {[
-                    { label: '1. Giờ làm việc', text: '1' },
-                    { label: '2. Báo lỗi kỹ thuật', text: '2' },
-                    { label: '3. Gặp nhân viên trực tiếp', text: '3' }
-                  ].map((q) => (
+                  {getDepartmentInfo(activeSession.department).botSuggestions.map((q) => (
                     <button
                       key={q.text}
                       type="button"

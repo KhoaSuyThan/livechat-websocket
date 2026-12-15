@@ -6,7 +6,10 @@ Các cập nhật mới nhất luôn được đặt ở trên cùng.
 
 ---
 
-## [2026-12-15] - Lưu bản nháp theo phiên, tinh gọn đính kèm/ảnh & Toast thông báo nổi
+## [2026-12-15] - Định tuyến 3 bộ phận hỗ trợ App (Dev/BA/PM), Lưu bản nháp, tinh gọn đính kèm & Toast thông báo
+- Triển khai định hướng **Cổng hỗ trợ khách hàng App (App Support Center)** theo 3 bộ phận chuyên môn (`DEV` - Kỹ thuật/Sửa lỗi, `BA` - Yêu cầu tính năng, `PM` - Báo giá & Tiến độ): mở rộng an toàn (`IF NOT EXISTS`) cột `department` trên bảng `users` & `chat_sessions` (`database/init.sql`, `backend/Program.cs`, `AppDbContext.cs`, `User.cs`, `ChatSession.cs`) và tự động seed tài khoản mẫu `dev1`, `ba1`, `pm1` (giữ tương thích ngược `agent1`/`agent2` khi deploy trên Render).
+- Cập nhật `AuthController.cs`, `SessionsController.cs`, `ChatDtoMapper.cs`, `ChatWebSocketHandler.cs` và `AutoReplyBotService.cs`: hỗ trợ chọn bộ phận khi mở phiên chat, Auto-Reply Bot chào và phản hồi theo từng bộ phận, cùng API `POST /api/sessions/{id}/transfer` và gói WebSocket `SESSION_TRANSFERRED` cho phép Nhân viên chuyển phiên sang bộ phận khác theo thời gian thực.
+- Nâng cấp giao diện chọn bộ phận trực tiếp khi mở hộp thoại cho Khách hàng (`CustomerChatPage.jsx`, `frontend/src/utils/departments.js`), hiển thị badge bộ phận trên Header/danh sách phiên (`ConnectionStatusBar.jsx`), bộ lọc hàng đợi theo bộ phận & nút **Chuyển bộ phận** cho Nhân viên (`AgentDashboardPage.jsx`), và cập nhật đăng ký/điền nhanh tài khoản `dev1`/`ba1`/`pm1` trên `LoginPage.jsx`.
 - Tạo tiện ích `frontend/src/utils/drafts.js` lưu trữ bản nháp theo từng `sessionId` tách biệt cho mỗi tài khoản (`livechat_drafts_<userId>` trên `localStorage`), giữ nguyên nội dung đang soạn kể cả khi đổi tab hoặc tải lại trang (`F5`).
 - Mở rộng hook `useLiveChat.js` quản lý state `draftsBySession` và hàm `setSessionDraft`; cập nhật `ChatComposer.jsx` tự động khôi phục bản nháp khi chuyển phiên, đồng bộ khi gõ/chọn Emoji/dùng mẫu câu `/`, không làm mất nháp khi bật chế độ chỉnh sửa tin nhắn (`editingMsg`), và tự xóa nháp sau khi gửi thành công.
 - Hiển thị nhãn `[Nháp]` cùng đoạn xem trước trên danh sách phiên & thanh tab không hoạt động của `AgentDashboardPage.jsx`, và trên danh sách phiên của `CustomerChatPage.jsx`.

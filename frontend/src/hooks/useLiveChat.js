@@ -426,9 +426,10 @@ export function useLiveChat(user, token, onSelfProfileUpdated) {
             const created = packet.payload;
             if (!created) return;
             if (userRef.current?.role === 'AGENT') {
+              const deptCode = created.department || 'DEV';
               playNotificationSound('session');
               showToastRef.current?.(
-                `Khách hàng ${created.customerName} vừa vào hàng đợi (#${created.id})`,
+                `[${deptCode}] Khách hàng ${created.customerName} vừa vào hàng đợi (#${created.id})`,
                 'info',
                 4000
               );
@@ -441,6 +442,7 @@ export function useLiveChat(user, token, onSelfProfileUpdated) {
           }
 
           case 'SESSION_ACCEPTED':
+          case 'SESSION_TRANSFERRED':
           case 'SESSION_CLOSED': {
             const updatedSession = packet.payload?.session;
             const sysMsg = packet.payload?.systemMessage;
@@ -454,6 +456,23 @@ export function useLiveChat(user, token, onSelfProfileUpdated) {
                 'success',
                 4000
               );
+            }
+            if (packet.type === 'SESSION_TRANSFERRED' && updatedSession) {
+              const deptCode = updatedSession.department || 'DEV';
+              if (userRef.current?.role === 'CUSTOMER') {
+                showToastRef.current?.(
+                  `Phiên #${updatedSession.id} đã được chuyển sang bộ phận ${deptCode}`,
+                  'info',
+                  4000
+                );
+              } else if (userRef.current?.role === 'AGENT') {
+                playNotificationSound('session');
+                showToastRef.current?.(
+                  `[${deptCode}] Phiên #${updatedSession.id} vừa được chuyển vào hàng đợi`,
+                  'info',
+                  4000
+                );
+              }
             }
             if (updatedSession) {
               setSessions((prev) => {

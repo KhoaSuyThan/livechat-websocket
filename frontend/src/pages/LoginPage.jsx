@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { MessageSquare, UserCheck, Shield } from 'lucide-react';
 import { authApi } from '../services/api';
+import { DEPARTMENTS } from '../utils/departments';
 
 export default function LoginPage({ onLoginSuccess }) {
   const [mode, setMode] = useState('login');
@@ -8,6 +9,7 @@ export default function LoginPage({ onLoginSuccess }) {
   const [password, setPassword] = useState('');
   const [fullName, setFullName] = useState('');
   const [role, setRole] = useState('CUSTOMER');
+  const [department, setDepartment] = useState('DEV');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
@@ -19,7 +21,13 @@ export default function LoginPage({ onLoginSuccess }) {
       const data =
         mode === 'login'
           ? await authApi.login(username, password)
-          : await authApi.register(username, password, fullName, role);
+          : await authApi.register(
+              username,
+              password,
+              fullName,
+              role,
+              role === 'AGENT' ? department : null
+            );
 
       onLoginSuccess(data.token, data.user);
     } catch (err) {
@@ -44,8 +52,8 @@ export default function LoginPage({ onLoginSuccess }) {
             <MessageSquare className="w-6 h-6" />
           </div>
           <div>
-            <h1 className="text-xl font-bold text-slate-900">Live Chat Support</h1>
-            <p className="text-xs text-slate-500">Đồ án Lập trình mạng — WebSocket thuần & PostgreSQL</p>
+            <h1 className="text-xl font-bold text-slate-900">App Support Center</h1>
+            <p className="text-xs text-slate-500">Hỗ trợ khách hàng App (Dev · BA · PM) — WebSocket thuần</p>
           </div>
         </div>
 
@@ -123,6 +131,27 @@ export default function LoginPage({ onLoginSuccess }) {
                   </button>
                 </div>
               </div>
+              {role === 'AGENT' && (
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">Bộ phận chuyên môn</label>
+                  <div className="grid grid-cols-3 gap-2">
+                    {DEPARTMENTS.map((d) => (
+                      <button
+                        key={d.code}
+                        type="button"
+                        onClick={() => setDepartment(d.code)}
+                        className={`py-2 px-2 rounded-lg border text-xs font-medium transition ${
+                          department === d.code
+                            ? 'border-indigo-600 bg-indigo-50 text-indigo-700'
+                            : 'border-slate-200 text-slate-600 hover:bg-slate-50'
+                        }`}
+                      >
+                        {d.shortLabel}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
             </>
           )}
 
@@ -171,17 +200,24 @@ export default function LoginPage({ onLoginSuccess }) {
             </button>
             <button
               type="button"
-              onClick={() => quickFill('agent1', '123456')}
-              className="px-2.5 py-1 rounded bg-indigo-50 hover:bg-indigo-100 text-xs text-indigo-700"
+              onClick={() => quickFill('dev1', '123456')}
+              className="px-2.5 py-1 rounded bg-rose-50 hover:bg-rose-100 text-xs text-rose-700 font-medium"
             >
-              Nhân viên 1 (agent1)
+              Dev - Báo lỗi (dev1)
             </button>
             <button
               type="button"
-              onClick={() => quickFill('agent2', '123456')}
-              className="px-2.5 py-1 rounded bg-indigo-50 hover:bg-indigo-100 text-xs text-indigo-700"
+              onClick={() => quickFill('ba1', '123456')}
+              className="px-2.5 py-1 rounded bg-sky-50 hover:bg-sky-100 text-xs text-sky-700 font-medium"
             >
-              Nhân viên 2 (agent2)
+              BA - Tính năng (ba1)
+            </button>
+            <button
+              type="button"
+              onClick={() => quickFill('pm1', '123456')}
+              className="px-2.5 py-1 rounded bg-amber-50 hover:bg-amber-100 text-xs text-amber-800 font-medium"
+            >
+              PM - Tiến độ (pm1)
             </button>
           </div>
         </div>

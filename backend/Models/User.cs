@@ -33,6 +33,10 @@ public class User
     [Column("role")]
     public string Role { get; set; } = UserRoles.Customer;
 
+    [MaxLength(20)]
+    [Column("department")]
+    public string? Department { get; set; }
+
     [Column("is_online")]
     public bool IsOnline { get; set; } = false;
 

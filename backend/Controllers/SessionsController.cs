@@ -105,10 +105,13 @@ public class SessionsController : ControllerBase
             return Ok(MapToSessionDto(existing, lastMsg));
         }
 
+        var department = SupportDepartments.Normalize(request?.Department);
+
         var session = new ChatSession
         {
             CustomerId = userId,
             Status = SessionStatuses.Waiting,
+            Department = department,
             CreatedAt = DateTime.UtcNow
         };
         _db.ChatSessions.Add(session);
@@ -119,7 +122,7 @@ public class SessionsController : ControllerBase
         {
             SessionId = session.Id,
             SenderId = userId,
-            Content = $"{fullName} đã mở yêu cầu hỗ trợ. Đang chờ nhân viên tiếp nhận...",
+            Content = $"{fullName} đã mở yêu cầu hỗ trợ bộ phận {SupportDepartments.GetDisplayName(department)}. Đang chờ nhân viên tiếp nhận...",
             MsgType = MessageTypes.System,
             Status = MessageStatuses.Sent,
             CreatedAt = DateTime.UtcNow
@@ -148,8 +151,8 @@ public class SessionsController : ControllerBase
         if (botUser != null)
         {
             var botContent = !string.IsNullOrWhiteSpace(request?.InitialMessage)
-                ? _botService.GenerateReply(request.InitialMessage)
-                : _botService.GetWelcomeMessage(fullName);
+                ? _botService.GenerateReply(request.InitialMessage, department)
+                : _botService.GetWelcomeMessage(fullName, department);
 
             var botWelcome = new Message
             {
@@ -238,6 +241,80 @@ public class SessionsController : ControllerBase
 
         await _connectionManager.SendToUserAsync(session.CustomerId, acceptedPacket);
         await _connectionManager.BroadcastToRoleAsync(UserRoles.Agent, acceptedPacket);
+
+        return Ok(dto);
+    }
+
+    [HttpPost("{id:long}/transfer")]
+    public async Task<ActionResult<SessionDto>> TransferSession(long id, [FromBody] TransferSessionRequest request)
+    {
+        var (userId, role, fullName) = GetCurrentUser();
+        if (role != UserRoles.Agent)
+        {
+            return Forbid();
+        }
+
+        var targetDept = SupportDepartments.Normalize(request.Department);
+
+        var session = await _db.ChatSessions
+            .Include(s => s.Customer)
+            .Include(s => s.Agent)
+            .FirstOrDefaultAsync(s => s.Id == id);
+
+        if (session == null)
+        {
+            return NotFound();
+        }
+
+        if (session.Status == SessionStatuses.Closed)
+        {
+            return BadRequest(new { message = "Không thể chuyển bộ phận cho phiên đã đóng." });
+        }
+
+        if (session.Status == SessionStatuses.Active && session.AgentId != userId)
+        {
+            return Forbid();
+        }
+
+        if (string.Equals(session.Department, targetDept, StringComparison.OrdinalIgnoreCase) &&
+            session.Status == SessionStatuses.Waiting)
+        {
+            return BadRequest(new { message = "Phiên chat hiện đã nằm trong hàng đợi của bộ phận này." });
+        }
+
+        session.Department = targetDept;
+        session.AgentId = null;
+        session.Agent = null;
+        session.Status = SessionStatuses.Waiting;
+
+        var sysMsg = new Message
+        {
+            SessionId = session.Id,
+            SenderId = userId,
+            Content = $"Nhân viên {fullName} đã chuyển phiên hỗ trợ sang bộ phận {SupportDepartments.GetDisplayName(targetDept)}. Đang chờ nhân viên bộ phận mới tiếp nhận...",
+            MsgType = MessageTypes.System,
+            Status = MessageStatuses.Sent,
+            CreatedAt = DateTime.UtcNow
+        };
+        _db.Messages.Add(sysMsg);
+        await _db.SaveChangesAsync();
+
+        var dto = MapToSessionDto(session, sysMsg);
+        var sysMsgDto = MapToMessageDto(sysMsg, fullName, role);
+
+        var transferPacket = new ChatPacket
+        {
+            Type = PacketTypes.SessionTransferred,
+            SessionId = session.Id,
+            SenderId = userId,
+            SenderName = fullName,
+            ServerMsgId = sysMsg.Id,
+            Timestamp = DateTime.UtcNow,
+            Payload = JsonSerializer.SerializeToElement(new { session = dto, systemMessage = sysMsgDto }, JsonOptions)
+        };
+
+        await _connectionManager.SendToUserAsync(session.CustomerId, transferPacket);
+        await _connectionManager.BroadcastToRoleAsync(UserRoles.Agent, transferPacket);
 
         return Ok(dto);
     }
@@ -413,7 +490,8 @@ public class SessionsController : ControllerBase
         s.Rating,
         s.RatingComment,
         ChatDtoMapper.BuildAvatarUrl(s.CustomerId, s.Customer?.AvatarUpdatedAt),
-        s.AgentId.HasValue ? ChatDtoMapper.BuildAvatarUrl(s.AgentId.Value, s.Agent?.AvatarUpdatedAt) : null
+        s.AgentId.HasValue ? ChatDtoMapper.BuildAvatarUrl(s.AgentId.Value, s.Agent?.AvatarUpdatedAt) : null,
+        s.Department
     );
 
     private static MessageDto MapToMessageDto(Message m, string senderName, string senderRole) =>
