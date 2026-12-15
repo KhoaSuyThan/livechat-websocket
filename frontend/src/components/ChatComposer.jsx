@@ -2,7 +2,6 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Send,
   Paperclip,
-  Image as ImageIcon,
   Smile,
   Mic,
   Square,
@@ -82,7 +81,6 @@ export default function ChatComposer({
   const [isRecording, setIsRecording] = useState(false);
   const [recordSeconds, setRecordSeconds] = useState(0);
 
-  const imageInputRef = useRef(null);
   const fileInputRef = useRef(null);
   const inputRef = useRef(null);
 
@@ -131,6 +129,14 @@ export default function ChatComposer({
       inputRef.current?.focus();
     }
   }, [replyingTo]);
+
+  // Tu dong gian chieu cao textarea theo noi dung (toi da ~5 dong)
+  useEffect(() => {
+    const el = inputRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(el.scrollHeight, 128)}px`;
+  }, [text, session?.id]);
 
   // Nhan tap tin duoc keo tha tu khung chat
   useEffect(() => {
@@ -350,6 +356,13 @@ export default function ChatComposer({
     }
   };
 
+  const handleKeyDown = (e) => {
+    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent?.isComposing) {
+      e.preventDefault();
+      handleSubmit(e);
+    }
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (disabled || !session || uploading) return;
@@ -426,12 +439,12 @@ export default function ChatComposer({
                 {editingMsg
                   ? editingMsg.content
                   : replyingTo.msgType === 'IMAGE'
-                  ? '[Hình ảnh]'
-                  : replyingTo.msgType === 'FILE'
-                  ? `[Tệp] ${replyingTo.content}`
-                  : replyingTo.msgType === 'VOICE'
-                  ? '[Tin nhắn thoại]'
-                  : replyingTo.content}
+                    ? '[Hình ảnh]'
+                    : replyingTo.msgType === 'FILE'
+                      ? `[Tệp] ${replyingTo.content}`
+                      : replyingTo.msgType === 'VOICE'
+                        ? '[Tin nhắn thoại]'
+                        : replyingTo.content}
               </div>
             </div>
           </div>
@@ -604,18 +617,7 @@ export default function ChatComposer({
         </div>
       ) : (
         /* Thanh nhap lieu chinh */
-        <form onSubmit={handleSubmit} className="p-2.5 flex items-center gap-1.5">
-          <input
-            ref={imageInputRef}
-            type="file"
-            multiple
-            className="hidden"
-            accept="image/*,.jfif,.bmp,.avif"
-            onChange={(e) => {
-              if (e.target.files?.length) appendFiles(e.target.files);
-              e.target.value = '';
-            }}
-          />
+        <form onSubmit={handleSubmit} className="p-2.5 flex items-end gap-1.5">
           <input
             ref={fileInputRef}
             type="file"
@@ -633,19 +635,9 @@ export default function ChatComposer({
               <button
                 type="button"
                 disabled={disabled}
-                onClick={() => imageInputRef.current?.click()}
-                className="p-2 rounded-xl text-slate-500 hover:text-indigo-600 hover:bg-slate-100 disabled:opacity-40 transition"
-                title="Chọn hình ảnh (.png, .jpg, .jfif, .webp... hoặc dán Ctrl+V)"
-              >
-                <ImageIcon className="w-4 h-4" />
-              </button>
-
-              <button
-                type="button"
-                disabled={disabled}
                 onClick={() => fileInputRef.current?.click()}
                 className="p-2 rounded-xl text-slate-500 hover:text-indigo-600 hover:bg-slate-100 disabled:opacity-40 transition"
-                title="Đính kèm tệp tài liệu / audio (tối đa 5MB/tệp)"
+                title="Đính kèm ảnh hoặc tệp (tối đa 5MB/tệp, kéo thả hoặc Ctrl+V)"
               >
                 <Paperclip className="w-4 h-4" />
               </button>
@@ -665,11 +657,10 @@ export default function ChatComposer({
                   type="button"
                   disabled={disabled}
                   onClick={() => setShowSlashMenu((v) => !v)}
-                  className={`p-2 rounded-xl transition disabled:opacity-40 ${
-                    showSlashMenu
-                      ? 'bg-amber-100 text-amber-700'
-                      : 'text-slate-500 hover:text-amber-600 hover:bg-slate-100'
-                  }`}
+                  className={`p-2 rounded-xl transition disabled:opacity-40 ${showSlashMenu
+                    ? 'bg-amber-100 text-amber-700'
+                    : 'text-slate-500 hover:text-amber-600 hover:bg-slate-100'
+                    }`}
                   title="Câu trả lời mẫu (hoặc gõ /)"
                 >
                   <Zap className="w-4 h-4" />
@@ -682,29 +673,29 @@ export default function ChatComposer({
             type="button"
             disabled={disabled}
             onClick={() => setShowEmojiPicker((v) => !v)}
-            className={`p-2 rounded-xl transition disabled:opacity-40 ${
-              showEmojiPicker
-                ? 'bg-indigo-100 text-indigo-700'
-                : 'text-slate-500 hover:text-indigo-600 hover:bg-slate-100'
-            }`}
+            className={`p-2 rounded-xl transition disabled:opacity-40 ${showEmojiPicker
+              ? 'bg-indigo-100 text-indigo-700'
+              : 'text-slate-500 hover:text-indigo-600 hover:bg-slate-100'
+              }`}
             title="Chèn Emoji"
           >
             <Smile className="w-4 h-4" />
           </button>
 
-          <input
+          <textarea
             ref={inputRef}
-            type="text"
+            rows={1}
             disabled={disabled}
             value={text}
             onPaste={handlePaste}
+            onKeyDown={handleKeyDown}
             onChange={(e) => handleTextChange(e.target.value)}
             placeholder={
               pendingFiles.length > 0
                 ? 'Thêm chú thích cho tệp (tùy chọn) rồi nhấn Gửi...'
                 : placeholder
             }
-            className="flex-1 min-w-0 px-3.5 py-2 rounded-xl border border-slate-300 bg-white text-slate-900 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 disabled:bg-slate-100"
+            className="flex-1 min-w-0 px-3.5 py-2 rounded-xl border border-slate-300 bg-white text-slate-900 text-sm leading-5 max-h-32 overflow-y-auto resize-none focus:outline-none focus:ring-2 focus:ring-indigo-500 disabled:bg-slate-100"
           />
 
           <button

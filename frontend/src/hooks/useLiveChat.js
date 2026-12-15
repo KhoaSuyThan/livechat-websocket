@@ -3,6 +3,7 @@ import { sessionsApi } from '../services/api';
 import { LiveChatWsClient } from '../services/wsClient';
 import { getSoundEnabled, playNotificationSound, setSoundEnabled } from '../utils/sound';
 import { loadUserDrafts, saveUserDrafts } from '../utils/drafts';
+import { useToast } from '../context/ToastContext';
 import {
   CHAT_THEMES,
   CHAT_WALLPAPERS,
@@ -92,8 +93,14 @@ export function useLiveChat(user, token, onSelfProfileUpdated) {
     setDraftsBySession(loadUserDrafts(user?.id));
   }, [user?.id]);
 
+  const { showToast } = useToast();
+  const showToastRef = useRef(showToast);
+  showToastRef.current = showToast;
+
   const wsClientRef = useRef(null);
   const activeSessionIdRef = useRef(null);
+  const hasConnectedOnceRef = useRef(false);
+  const prevWsStatusRef = useRef('DISCONNECTED');
   const typingClearTimersRef = useRef({});
   const localTypingStopTimerRef = useRef({});
   const lastTypingSentAtRef = useRef({});
@@ -188,6 +195,14 @@ export function useLiveChat(user, token, onSelfProfileUpdated) {
       user: currentUser,
       token: currentToken,
       onStatusChange: (status, meta) => {
+        const prevStatus = prevWsStatusRef.current;
+        prevWsStatusRef.current = status;
+        if (status === 'CONNECTED') {
+          if (hasConnectedOnceRef.current && prevStatus !== 'CONNECTED') {
+            showToastRef.current?.('Đã kết nối lại máy chủ thành công', 'success');
+          }
+          hasConnectedOnceRef.current = true;
+        }
         setWsStatus(status);
         setWsMeta(meta);
       },
@@ -412,6 +427,11 @@ export function useLiveChat(user, token, onSelfProfileUpdated) {
             if (!created) return;
             if (userRef.current?.role === 'AGENT') {
               playNotificationSound('session');
+              showToastRef.current?.(
+                `Khách hàng ${created.customerName} vừa vào hàng đợi (#${created.id})`,
+                'info',
+                4000
+              );
             }
             setSessions((prev) => {
               if (prev.some((s) => s.id === created.id)) return prev;
@@ -424,6 +444,17 @@ export function useLiveChat(user, token, onSelfProfileUpdated) {
           case 'SESSION_CLOSED': {
             const updatedSession = packet.payload?.session;
             const sysMsg = packet.payload?.systemMessage;
+            if (
+              packet.type === 'SESSION_ACCEPTED' &&
+              updatedSession &&
+              userRef.current?.role === 'CUSTOMER'
+            ) {
+              showToastRef.current?.(
+                `Nhân viên ${updatedSession.agentName || 'hỗ trợ'} đã tiếp nhận phiên #${updatedSession.id}`,
+                'success',
+                4000
+              );
+            }
             if (updatedSession) {
               setSessions((prev) => {
                 const exists = prev.some((s) => s.id === updatedSession.id);
@@ -634,6 +665,11 @@ export function useLiveChat(user, token, onSelfProfileUpdated) {
     const next = !simulatedOffline;
     setSimulatedOffline(next);
     wsClientRef.current.setSimulatedOffline(next);
+    if (next) {
+      showToastRef.current?.('Đang giả lập rớt mạng — tin nhắn mới sẽ lưu vào Outbox', 'warning', 3800);
+    } else {
+      showToastRef.current?.('Đang kết nối lại mạng & đồng bộ tin nhắn...', 'info', 2500);
+    }
   }, [simulatedOffline]);
 
   return {

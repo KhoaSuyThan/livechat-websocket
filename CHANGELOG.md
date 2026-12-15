@@ -6,10 +6,14 @@ Các cập nhật mới nhất luôn được đặt ở trên cùng.
 
 ---
 
-## [2026-12-15] - Lưu bản nháp tin nhắn theo từng phiên (Per-session Draft)
+## [2026-12-15] - Lưu bản nháp theo phiên, tinh gọn đính kèm/ảnh & Toast thông báo nổi
 - Tạo tiện ích `frontend/src/utils/drafts.js` lưu trữ bản nháp theo từng `sessionId` tách biệt cho mỗi tài khoản (`livechat_drafts_<userId>` trên `localStorage`), giữ nguyên nội dung đang soạn kể cả khi đổi tab hoặc tải lại trang (`F5`).
 - Mở rộng hook `useLiveChat.js` quản lý state `draftsBySession` và hàm `setSessionDraft`; cập nhật `ChatComposer.jsx` tự động khôi phục bản nháp khi chuyển phiên, đồng bộ khi gõ/chọn Emoji/dùng mẫu câu `/`, không làm mất nháp khi bật chế độ chỉnh sửa tin nhắn (`editingMsg`), và tự xóa nháp sau khi gửi thành công.
 - Hiển thị nhãn `[Nháp]` cùng đoạn xem trước trên danh sách phiên & thanh tab không hoạt động của `AgentDashboardPage.jsx`, và trên danh sách phiên của `CustomerChatPage.jsx`.
+- Gộp nút chọn hình ảnh và nút đính kèm tệp trong `ChatComposer.jsx` thành một nút kẹp giấy duy nhất (tự nhận diện ảnh/tệp/audio, vẫn giữ kéo thả và dán `Ctrl+V`).
+- Bỏ khung viền nền màu quanh tin nhắn hình ảnh trong `ChatMessageList.jsx` (ảnh hiển thị tràn viền bo góc chuẩn Messenger/Zalo, thời gian & trạng thái `Đã xem` hiển thị dạng nhãn mờ góc dưới ảnh).
+- Xây dựng hệ thống Toast thông báo nổi (`ToastContext.jsx`, `toastSlideIn` trong `index.css`, bọc `<ToastProvider>` tại `main.jsx`) hỗ trợ 4 trạng thái (`success`, `info`, `warning`, `error`), tự đóng và giới hạn tối đa 4 thông báo; tích hợp vào thao tác sao chép, ghim/thu hồi tin nhắn, tạo/tiếp nhận/đóng phiên, khách mới vào hàng đợi, giả lập rớt mạng và kết nối lại WebSocket.
+- Nâng cấp ô nhập tin nhắn (`ChatComposer.jsx`) sang `<textarea>` tự giãn nhiều dòng (tối đa `128px`, `Enter` để gửi có chống gửi nhầm khi gõ bộ gõ tiếng Việt IME, `Shift + Enter` để xuống dòng) và bổ sung thao tác nhấn đúp (`onDoubleClick`) vào bong bóng tin nhắn (`ChatMessageList.jsx`) để thả/gỡ nhanh cảm xúc `❤️`.
 - Kiểm chứng build thành công toàn bộ Docker image (`vite build` + `dotnet publish`, `0` lỗi).
 
 ## [2026-12-14] - Bổ sung Ảnh nền khung chat dịu mắt, Avatar & Mục Thông tin cá nhân

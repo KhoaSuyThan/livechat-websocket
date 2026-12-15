@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Inbox, MessageSquare, CheckCircle2, X, Search, Star, Zap, FolderOpen, UploadCloud } from 'lucide-react';
 import { quickRepliesApi, sessionsApi } from '../services/api';
 import { useLiveChat } from '../hooks/useLiveChat';
+import { useToast } from '../context/ToastContext';
 import ConnectionStatusBar from '../components/ConnectionStatusBar';
 import ChatMessageList from '../components/ChatMessageList';
 import ChatComposer from '../components/ChatComposer';
@@ -51,6 +52,7 @@ export default function AgentDashboardPage({ user, token, onUserUpdated, onLogou
   const [selectedId, setSelectedId] = useState(null);
   const [acceptingId, setAcceptingId] = useState(null);
   const [errorMsg, setErrorMsg] = useState('');
+  const { showToast } = useToast();
   const [showLogs, setShowLogs] = useState(false);
   const [showMonitor, setShowMonitor] = useState(false);
   const [showMediaDrawer, setShowMediaDrawer] = useState(false);
@@ -129,16 +131,23 @@ export default function AgentDashboardPage({ user, token, onUserUpdated, onLogou
       const accepted = await sessionsApi.accept(sessionId);
       setSessions((prev) => prev.map((s) => (s.id === accepted.id ? accepted : s)));
       openSessionTab(accepted.id);
+      showToast(`Đã tiếp nhận phiên #${accepted.id} (${accepted.customerName})`, 'success');
     } catch (err) {
       setErrorMsg(err.message);
+      showToast(err.message, 'error', 4000);
     } finally {
       setAcceptingId(null);
     }
   };
 
   const handleCloseSession = async (sessionId) => {
-    const closed = await sessionsApi.close(sessionId);
-    setSessions((prev) => prev.map((s) => (s.id === closed.id ? closed : s)));
+    try {
+      const closed = await sessionsApi.close(sessionId);
+      setSessions((prev) => prev.map((s) => (s.id === closed.id ? closed : s)));
+      showToast(`Đã đóng phiên hỗ trợ #${closed.id}`, 'info');
+    } catch (err) {
+      showToast(err.message || 'Không thể đóng phiên chat', 'error');
+    }
   };
 
   const activeSession = sessions.find((s) => s.id === selectedId) || null;

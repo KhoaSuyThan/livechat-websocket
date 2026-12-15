@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { PlusCircle, CheckCircle2, Clock, XCircle, Search, FolderOpen, UploadCloud } from 'lucide-react';
 import { sessionsApi } from '../services/api';
 import { useLiveChat } from '../hooks/useLiveChat';
+import { useToast } from '../context/ToastContext';
 import ConnectionStatusBar from '../components/ConnectionStatusBar';
 import ChatMessageList from '../components/ChatMessageList';
 import ChatComposer from '../components/ChatComposer';
@@ -47,6 +48,7 @@ export default function CustomerChatPage({ user, token, onUserUpdated, onLogout 
   const [initialQuestion, setInitialQuestion] = useState('');
   const [creating, setCreating] = useState(false);
   const [showLogs, setShowLogs] = useState(false);
+  const { showToast } = useToast();
   const [showMediaDrawer, setShowMediaDrawer] = useState(false);
   const [showProfile, setShowProfile] = useState(false);
 
@@ -124,6 +126,9 @@ export default function CustomerChatPage({ user, token, onUserUpdated, onLogout 
       });
       setSelectedId(created.id);
       setInitialQuestion('');
+      showToast(`Đã mở phiên hỗ trợ #${created.id}`, 'success');
+    } catch (err) {
+      showToast(err.message || 'Không thể tạo phiên hỗ trợ', 'error');
     } finally {
       setCreating(false);
     }
@@ -131,8 +136,13 @@ export default function CustomerChatPage({ user, token, onUserUpdated, onLogout 
 
   const handleCloseSession = async () => {
     if (!activeSession || activeSession.status === 'CLOSED') return;
-    const closed = await sessionsApi.close(activeSession.id);
-    setSessions((prev) => prev.map((s) => (s.id === closed.id ? closed : s)));
+    try {
+      const closed = await sessionsApi.close(activeSession.id);
+      setSessions((prev) => prev.map((s) => (s.id === closed.id ? closed : s)));
+      showToast('Đã kết thúc phiên hỗ trợ', 'info');
+    } catch (err) {
+      showToast(err.message || 'Không thể kết thúc phiên hỗ trợ', 'error');
+    }
   };
 
   const handleDragEnter = (e) => {
