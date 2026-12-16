@@ -30,6 +30,7 @@ export class LiveChatWsClient {
     this.reconnectTimer = null;
     this.pingTimer = null;
     this.lastActivityAt = Date.now();
+    this.lastRttMs = null;
     this.logs = [];
   }
 
@@ -98,7 +99,8 @@ export class LiveChatWsClient {
     this.status = nextStatus;
     this.onStatusChange?.(nextStatus, {
       reconnectAttempts: this.reconnectAttempts,
-      outboxCount: this.getOutbox().length
+      outboxCount: this.getOutbox().length,
+      rttMs: nextStatus === 'CONNECTED' ? this.lastRttMs : null
     });
   }
 
@@ -137,6 +139,13 @@ export class LiveChatWsClient {
         payload: { lastServerMsgId }
       });
 
+      // Gui ngay 1 goi PING de do do tre RTT (ms) tuc thi
+      this.sendRawPacket({
+        type: 'PING',
+        timestamp: new Date().toISOString(),
+        payload: { sentAtMs: Date.now(), lastRttMs: this.lastRttMs }
+      });
+
       this.startHeartbeat();
     };
 
@@ -154,7 +163,26 @@ export class LiveChatWsClient {
       }
 
       if (packet.type === 'PONG') {
-        this.pushLog('IN', 'PONG', 'Heartbeat OK');
+        const sentAtMs = packet.payload?.sentAtMs;
+        if (typeof sentAtMs === 'number') {
+          this.lastRttMs = Math.max(0, Date.now() - sentAtMs);
+          this.pushLog('IN', 'PONG', `Heartbeat OK · RTT=${this.lastRttMs}ms`);
+          this.setStatus(this.status);
+        } else {
+          this.pushLog('IN', 'PONG', 'Heartbeat OK');
+        }
+        return;
+      }
+
+      if (packet.type === 'ERROR') {
+        const code = packet.payload?.code || 'ERROR';
+        const message = packet.payload?.message || 'Lỗi xử lý gói tin';
+        if (code === 'RATE_LIMITED' && packet.clientMsgId) {
+          this.removeFromOutbox(packet.clientMsgId);
+          this.setStatus(this.status);
+        }
+        this.pushLog('IN', 'ERROR', `${code}: ${message}`);
+        this.onPacket?.(packet);
         return;
       }
 
@@ -215,7 +243,8 @@ export class LiveChatWsClient {
 
       this.sendRawPacket({
         type: 'PING',
-        timestamp: new Date().toISOString()
+        timestamp: new Date().toISOString(),
+        payload: { sentAtMs: Date.now(), lastRttMs: this.lastRttMs }
       });
     }, 5000);
   }

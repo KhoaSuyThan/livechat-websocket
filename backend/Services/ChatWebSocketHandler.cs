@@ -21,6 +21,10 @@ public class ChatWebSocketHandler
         "👍", "❤️", "😂", "😮", "😢", "😡"
     };
 
+    private const int MaxWebSocketMessageBytes = 64 * 1024; // 64 KB / goi JSON WebSocket (anh/tep di qua REST API <= 5 MB)
+    private const int MaxChatContentLength = 2000;
+    private const int MaxAiRepliesPerSession = 10; // Gioi han toi da 10 luot goi Groq AI / phien de tranh ton quota API
+
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
@@ -138,6 +142,15 @@ public class ChatWebSocketHandler
                 {
                     return;
                 }
+                if (ms.Length + result.Count > MaxWebSocketMessageBytes)
+                {
+                    await SendErrorAsync(conn, "Gói tin vượt quá kích thước cho phép (tối đa 64 KB).");
+                    if (conn.Socket.State == WebSocketState.Open)
+                    {
+                        await conn.Socket.CloseAsync(WebSocketCloseStatus.MessageTooBig, "Message too big", ct);
+                    }
+                    return;
+                }
                 ms.Write(buffer, 0, result.Count);
             }
             while (!result.EndOfMessage);
@@ -147,7 +160,8 @@ public class ChatWebSocketHandler
                 continue;
             }
 
-            var json = Encoding.UTF8.GetString(ms.ToArray());
+            var rawBytes = ms.ToArray();
+            var json = Encoding.UTF8.GetString(rawBytes);
             if (string.IsNullOrWhiteSpace(json))
             {
                 continue;
@@ -169,7 +183,7 @@ public class ChatWebSocketHandler
                 continue;
             }
 
-            _connectionManager.IncrementReceived();
+            _connectionManager.RecordReceived(conn, rawBytes.Length);
             _connectionManager.TouchHeartbeat(conn);
             await DispatchPacketAsync(conn, packet);
         }
@@ -180,12 +194,28 @@ public class ChatWebSocketHandler
         switch (packet.Type)
         {
             case PacketTypes.Ping:
+            {
+                long? sentAtMs = null;
+                if (packet.Payload.HasValue)
+                {
+                    sentAtMs = TryGetInt64Prop(packet.Payload.Value, "sentAtMs");
+                    var reportedRtt = TryGetInt64Prop(packet.Payload.Value, "lastRttMs");
+                    if (reportedRtt.HasValue)
+                    {
+                        _connectionManager.UpdateRtt(conn, (int)Math.Clamp(reportedRtt.Value, 0, 60000));
+                    }
+                }
+
                 await _connectionManager.SendPacketAsync(conn, new ChatPacket
                 {
                     Type = PacketTypes.Pong,
-                    Timestamp = DateTime.UtcNow
+                    Timestamp = DateTime.UtcNow,
+                    Payload = sentAtMs.HasValue
+                        ? JsonSerializer.SerializeToElement(new { sentAtMs = sentAtMs.Value }, JsonOptions)
+                        : null
                 });
                 break;
+            }
 
             case PacketTypes.ChatMsg:
                 await HandleChatMessageAsync(conn, packet);
@@ -227,6 +257,25 @@ public class ChatWebSocketHandler
 
     private async Task HandleChatMessageAsync(WebSocketConnection conn, ChatPacket packet)
     {
+        // Kiem soat luong chong spam/flood goi tin CHAT_MSG (toi da 10 goi / 5 giay moi ket noi)
+        if (!_connectionManager.TryConsumeChatRateLimit(conn, maxMessages: 10, windowSeconds: 5))
+        {
+            await _connectionManager.SendPacketAsync(conn, new ChatPacket
+            {
+                Type = PacketTypes.Error,
+                SessionId = packet.SessionId,
+                ClientMsgId = packet.ClientMsgId,
+                Timestamp = DateTime.UtcNow,
+                Payload = JsonSerializer.SerializeToElement(new
+                {
+                    code = "RATE_LIMITED",
+                    message = "Bạn đang gửi tin nhắn quá nhanh (tối đa 10 tin / 5 giây). Vui lòng thử lại sau vài giây.",
+                    retryAfterSeconds = 5
+                }, JsonOptions)
+            });
+            return;
+        }
+
         if (!packet.SessionId.HasValue || packet.Payload == null)
         {
             await SendErrorAsync(conn, "Missing sessionId or payload for CHAT_MSG");
@@ -316,6 +365,11 @@ public class ChatWebSocketHandler
                 return;
             }
             content = content.Trim();
+            if (content.Length > MaxChatContentLength)
+            {
+                await SendErrorAsync(conn, $"Tin nhắn không được vượt quá {MaxChatContentLength} ký tự.");
+                return;
+            }
         }
 
         Message? replyTarget = null;
@@ -449,27 +503,41 @@ public class ChatWebSocketHandler
             var botUser = await db.Users.FirstOrDefaultAsync(u => u.Username == AutoReplyBotService.BotUsername);
             if (botUser != null)
             {
-                var customerProjects = await db.CustomerProjects
-                    .AsNoTracking()
-                    .Where(p => p.CustomerId == session.CustomerId)
-                    .OrderBy(p => p.Id)
-                    .ToListAsync();
+                // Gioi han toi da 10 luot goi Groq AI tren moi phien chat de tranh bi spam ton phi API
+                var botReplyCount = await db.Messages.CountAsync(m =>
+                    m.SessionId == session.Id && m.SenderId == botUser.Id);
 
-                var recentMsgs = await db.Messages
-                    .AsNoTracking()
-                    .Include(m => m.Sender)
-                    .Where(m => m.SessionId == session.Id)
-                    .OrderByDescending(m => m.Id)
-                    .Take(6)
-                    .OrderBy(m => m.Id)
-                    .ToListAsync();
+                string replyText;
+                if (botReplyCount >= MaxAiRepliesPerSession)
+                {
+                    replyText = session.AgentId.HasValue
+                        ? "Bạn đã dùng hết lượt hỏi nhanh với Trợ lý ảo trong phiên này. Nhân viên phụ trách đã nhận thông báo và sẽ phản hồi trực tiếp cho bạn ngay!"
+                        : "Bạn đã dùng hết lượt hỏi nhanh với Trợ lý ảo trong phiên này. Vui lòng bấm chọn phòng ban (PM · BA · Dev · QA) bên dưới để gặp trực tiếp nhân viên hỗ trợ nhé!";
+                }
+                else
+                {
+                    var customerProjects = await db.CustomerProjects
+                        .AsNoTracking()
+                        .Where(p => p.CustomerId == session.CustomerId)
+                        .OrderBy(p => p.Id)
+                        .ToListAsync();
 
-                var replyText = await _botService.GenerateReplyAsync(
-                    content,
-                    session.Department,
-                    session.ProjectName,
-                    customerProjects,
-                    recentMsgs);
+                    var recentMsgs = await db.Messages
+                        .AsNoTracking()
+                        .Include(m => m.Sender)
+                        .Where(m => m.SessionId == session.Id)
+                        .OrderByDescending(m => m.Id)
+                        .Take(6)
+                        .OrderBy(m => m.Id)
+                        .ToListAsync();
+
+                    replyText = await _botService.GenerateReplyAsync(
+                        content,
+                        session.Department,
+                        session.ProjectName,
+                        customerProjects,
+                        recentMsgs);
+                }
 
                 var botMsg = new Message
                 {
@@ -894,9 +962,7 @@ public class ChatWebSocketHandler
 
         if (conn.Role == UserRoles.Agent)
         {
-            userSessionsQuery = userSessionsQuery.Where(s =>
-                s.Status == SessionStatuses.Waiting ||
-                s.AgentId == conn.UserId);
+            userSessionsQuery = userSessionsQuery.Where(s => s.AgentId == conn.UserId);
         }
         else
         {
@@ -978,7 +1044,9 @@ public class ChatWebSocketHandler
                 s.RatingComment,
                 ChatDtoMapper.BuildAvatarUrl(s.CustomerId, s.Customer?.AvatarUpdatedAt),
                 s.AgentId.HasValue ? ChatDtoMapper.BuildAvatarUrl(s.AgentId.Value, s.Agent?.AvatarUpdatedAt) : null,
-                s.Department
+                s.Department,
+                s.ProjectName,
+                s.BotActive
             ));
         }
 

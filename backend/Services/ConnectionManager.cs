@@ -19,6 +19,17 @@ public class WebSocketConnection
     public SemaphoreSlim SendLock { get; } = new(1, 1);
     public DateTime ConnectedAtUtc { get; init; } = DateTime.UtcNow;
     public DateTime LastHeartbeatUtc { get; set; } = DateTime.UtcNow;
+
+    // Thong ke luu luong va do tre (RTT) tren tung ket noi Socket
+    public long PacketsReceived;
+    public long PacketsSent;
+    public long BytesReceived;
+    public long BytesSent;
+    public int? LastRttMs { get; set; }
+
+    // Sliding window cho Rate Limiting goi CHAT_MSG chong spam/flood
+    public object RateLimitLock { get; } = new();
+    public Queue<long> ChatMsgTimestampsMs { get; } = new();
 }
 
 /// <summary>
@@ -34,9 +45,12 @@ public class ConnectionManager
     // Moi userId co the mo nhieu tab/thiet bi: userId -> (connectionId -> WebSocketConnection)
     private readonly ConcurrentDictionary<long, ConcurrentDictionary<string, WebSocketConnection>> _userConnections = new();
 
-    // Bo dem thong ke goi tin toan cuc an toan da luong (dung cho Live Connection Monitor)
+    // Bo dem thong ke goi tin, luu luong bytes va rate limit toan cuc an toan da luong
     private long _totalPacketsReceived;
     private long _totalPacketsSent;
+    private long _totalBytesReceived;
+    private long _totalBytesSent;
+    private long _totalRateLimitedPackets;
 
     public WebSocketConnection AddConnection(long userId, string role, string fullName, string remoteIp, WebSocket socket)
     {
@@ -57,6 +71,48 @@ public class ConnectionManager
     }
 
     public void IncrementReceived() => Interlocked.Increment(ref _totalPacketsReceived);
+
+    public void RecordReceived(WebSocketConnection conn, int byteCount)
+    {
+        Interlocked.Increment(ref _totalPacketsReceived);
+        Interlocked.Add(ref _totalBytesReceived, byteCount);
+        Interlocked.Increment(ref conn.PacketsReceived);
+        Interlocked.Add(ref conn.BytesReceived, byteCount);
+    }
+
+    public void UpdateRtt(WebSocketConnection conn, int? rttMs)
+    {
+        if (rttMs.HasValue && rttMs.Value >= 0 && rttMs.Value <= 60000)
+        {
+            conn.LastRttMs = rttMs.Value;
+        }
+    }
+
+    /// <summary>
+    /// Gioi han toc do gui goi CHAT_MSG theo cua so truot (Sliding Window) tren tung ket noi de chong flood/DoS
+    /// </summary>
+    public bool TryConsumeChatRateLimit(WebSocketConnection conn, int maxMessages = 10, int windowSeconds = 5)
+    {
+        var nowMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        var windowMs = windowSeconds * 1000L;
+
+        lock (conn.RateLimitLock)
+        {
+            while (conn.ChatMsgTimestampsMs.Count > 0 && nowMs - conn.ChatMsgTimestampsMs.Peek() > windowMs)
+            {
+                conn.ChatMsgTimestampsMs.Dequeue();
+            }
+
+            if (conn.ChatMsgTimestampsMs.Count >= maxMessages)
+            {
+                Interlocked.Increment(ref _totalRateLimitedPackets);
+                return false;
+            }
+
+            conn.ChatMsgTimestampsMs.Enqueue(nowMs);
+            return true;
+        }
+    }
 
     /// <summary>
     /// Xoa ket noi va tra ve true neu day la ket noi cuoi cung cua user (user chuyen sang Offline)
@@ -127,7 +183,12 @@ public class ConnectionManager
                 remoteIp = c.RemoteIp,
                 state = c.Socket.State.ToString(),
                 connectedAtUtc = c.ConnectedAtUtc,
-                lastHeartbeatUtc = c.LastHeartbeatUtc
+                lastHeartbeatUtc = c.LastHeartbeatUtc,
+                packetsReceived = Interlocked.Read(ref c.PacketsReceived),
+                packetsSent = Interlocked.Read(ref c.PacketsSent),
+                bytesReceived = Interlocked.Read(ref c.BytesReceived),
+                bytesSent = Interlocked.Read(ref c.BytesSent),
+                lastRttMs = c.LastRttMs
             })
             .ToList();
 
@@ -138,6 +199,9 @@ public class ConnectionManager
             onlineUserCount = _userConnections.Count,
             totalPacketsReceived = Interlocked.Read(ref _totalPacketsReceived),
             totalPacketsSent = Interlocked.Read(ref _totalPacketsSent),
+            totalBytesReceived = Interlocked.Read(ref _totalBytesReceived),
+            totalBytesSent = Interlocked.Read(ref _totalBytesSent),
+            totalRateLimitedPackets = Interlocked.Read(ref _totalRateLimitedPackets),
             connections = activeConnections
         };
     }
@@ -160,6 +224,9 @@ public class ConnectionManager
             {
                 await conn.Socket.SendAsync(new ArraySegment<byte>(bytes), WebSocketMessageType.Text, true, ct);
                 Interlocked.Increment(ref _totalPacketsSent);
+                Interlocked.Add(ref _totalBytesSent, bytes.Length);
+                Interlocked.Increment(ref conn.PacketsSent);
+                Interlocked.Add(ref conn.BytesSent, bytes.Length);
             }
         }
         catch

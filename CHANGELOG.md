@@ -6,6 +6,41 @@ Các cập nhật mới nhất luôn được đặt ở trên cùng.
 
 ---
 
+## [2026-12-16] - Đồng bộ màu thanh nhập tin nhắn theo ảnh nền & nền pastel nhẹ cho Sidebar
+- Bổ sung `composerCls` cho từng ảnh nền trong `theme.js` và áp dụng vào `ChatComposer.jsx`, `CustomerChatPage.jsx` và `AgentDashboardPage.jsx` để thanh nhập đổi tông màu đồng bộ theo ảnh nền khung chat.
+- Chuyển nền Sidebar lịch sử bên trái sang dải màu pastel xanh tím dịu (`from-indigo-50/80 via-slate-50 to-slate-100/90`).
+
+## [2026-12-16] - Tăng độ tươi sắc cho bộ 5 ảnh nền khung chat (`theme.js`)
+- Nâng độ bão hòa và sắc chuyển gradient cho 5 ảnh nền (`cloud_pastel`, `warm_doodle`, `mint_breeze`, `sunset_pastel`, `lavender_mist`) giúp khung chat sinh động và làm nổi bật bong bóng tin nhắn trắng rõ hơn.
+
+## [2026-12-16] - Sửa lỗi đồng bộ `botActive` và `projectName` trong `SYNC_RESPONSE`
+- Bổ sung truyền đầy đủ `s.ProjectName` và `s.BotActive` khi tạo `SessionDto` trong `HandleSyncRequestAsync` (`ChatWebSocketHandler.cs`), khắc phục lỗi thanh *"Chatbot đang hỗ trợ tạm"* và trạng thái *"Chờ NV vào"* xuất hiện lại sau khi tải lại trang dù nhân viên đã nhắn tin; đồng thời lọc `s.AgentId == conn.UserId` cho `AGENT` khi sync.
+
+## [2026-12-16] - Phân tầng chiều sâu giao diện, chuyển nút Chủ đề & Nền vào khung chat & rút gọn tên dự án
+- Chuyển Top Header (`ConnectionStatusBar.jsx`, `NotificationBell.jsx`) sang tông tối `slate-900`, đổi Sidebar (`CustomerChatPage.jsx`, `AgentDashboardPage.jsx`) sang nền `slate-100` dạng thẻ nổi `bg-white rounded-xl`, và tăng độ tương phản nền khung chat (`theme.js`) để khắc phục cảm giác giao diện trắng phẳng.
+- Tách component `ThemePickerButton.jsx` và di chuyển nút **Chủ đề & Nền** vào góc phải Header của khung chat (cả Khách hàng lẫn Nhân viên).
+- Rút gọn tên 2 dự án cố định của `customer1` thành `Live Chat Support` và `GreenKitchen` (`Program.cs`, `README.md`).
+
+## [2026-12-16] - Tài liệu chi tiết 2 dự án thật (`Live Chat Support` & `GreenKitchen`) cho Groq AI Chatbot
+- Tạo 2 file kiến thức riêng: `backend/Data/projects/livechat_support.md` (dự án hiện tại) và `backend/Data/projects/greenkitchen.md` (tổng hợp thực tế từ repo Flutter/Firebase `KhoaSuyThan/GreenKitchen`), cấu hình tự copy khi build/Docker trong `LiveChat.Api.csproj`.
+- Cập nhật `Program.cs` gán 2 dự án thật này cho `customer1` (tự động nâng cấp từ 2 dự án mẫu cũ nếu đã tồn tại trong DB) và giữ `customer2` chưa có dự án nào.
+- Nâng cấp `AutoReplyBotService.cs` chỉ nạp tài liệu chi tiết của các dự án thuộc quyền sở hữu của đúng `customer_id` đang chat (tránh lộ thông tin dự án sang khách khác).
+
+## [2026-12-16] - Nâng cấp thẻ chào Chatbot chuyên nghiệp (`CustomerChatPage.jsx`)
+- Thay thế dropdown `<select>` chọn dự án bằng các nút pill click chọn trực quan (kèm trạng thái active/hover) và bố cục 4 phòng ban dạng lưới 2×2 gọn gàng, đều mắt hơn trên `CustomerChatPage.jsx`.
+
+## [2026-12-16] - Tăng cường Bảo mật, Ràng buộc dữ liệu đầu vào & Chống spam Groq AI
+- **Bảo mật WebSocket & API:** Giới hạn trần kích thước mỗi khung JSON WebSocket là `64 KB` (ảnh/tệp ≤ 5 MB vẫn upload qua REST API bình thường), giới hạn tin nhắn tối đa `2000` ký tự (`ChatWebSocketHandler.cs`, `ChatComposer.jsx`, `CustomerChatPage.jsx`), thêm HTTP Security Headers (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`) trong `Program.cs`, và thêm Rate Limiting chống brute-force theo IP (`15 req / phút`) trên `/api/auth/login` & `/api/auth/register`.
+- **Chống spam tốn quota Groq AI:** Giới hạn tối đa **10 lượt gọi Groq AI / phiên chat** (`ChatWebSocketHandler.cs`); khi hết lượt, Chatbot tự dừng gọi API và nhắc khách chọn phòng ban hoặc chờ nhân viên phụ trách.
+- **Ràng buộc mật khẩu mạnh & Username:** Bắt buộc mật khẩu ≥ 8 ký tự gồm ít nhất 1 chữ cái, 1 chữ số, 1 ký tự đặc biệt và `username` 3–30 ký tự không dấu/không khoảng trắng đồng bộ ở cả Backend (`ApiDtos.cs`) lẫn Frontend (`LoginPage.jsx`, `ProfileModal.jsx`).
+- **Mật khẩu mẫu chung mới:** Đổi mật khẩu toàn bộ tài khoản mẫu sang `12345678@Khoa` (tự động nâng cấp tài khoản cũ dùng `123456` khi khởi động `Program.cs`) và đồng bộ `LoginPage.jsx`, `scripts/ws_load_test.mjs`, `README.md`.
+
+## [2026-12-16] - Nâng cấp tầng Mạng (RTT ms, Lưu lượng Bytes, Rate Limiting, Load Test) & Đồng bộ README
+- Mở rộng `ConnectionManager.cs` và `ChatWebSocketHandler.cs`: đo độ trễ khứ hồi **RTT (ms)** qua cặp gói `PING`/`PONG` (`sentAtMs`), đếm tổng và chi tiết từng socket **Bytes nhận/gửi** & **Packets nhận/gửi**, và bổ sung **Rate Limiting Sliding Window** chống flood gói `CHAT_MSG` (tối đa `10 tin / 5 giây` mỗi kết nối, trả gói `ERROR` mã `RATE_LIMITED`).
+- Nâng cấp `wsClient.js`, `useLiveChat.js`, `ConnectionStatusBar.jsx` và `ServerMonitorModal.jsx`: hiển thị độ trễ `ms` trực tiếp trên thanh WebSocket, hiện Toast cảnh báo khi bị Rate Limit, và bổ sung thẻ/cột **Ping (RTT)**, **Lưu lượng (↓ / ↑)** và **Chặn Rate Limit** trên bảng Giám sát Server.
+- Tạo script kiểm thử chịu tải WebSocket thuần Node.js `scripts/ws_load_test.mjs` đo RTT (`min/avg/p95/max`), Throughput (`msg/s`), kiểm chứng Idempotency và Rate Limiting, xuất bảng Markdown cho báo cáo đồ án.
+- Cập nhật toàn diện `README.md` đồng bộ với mô hình 7 nhân viên cố định (`PM/BA/Dev/QA`), Round-Robin, Chuông thông báo, `customer1`/`customer2` + `customer_projects`, Groq API (`.env` + `company_kb.md`) và hướng dẫn chạy Load Test.
+
 ## [2026-12-16] - File kiến thức công ty (`company_kb.md`), Guardrail chống hỏi ngoài lề & tự động nạp `.env`
 - Tạo file dữ liệu kiến thức công ty `backend/Data/company_kb.md` (cấu hình tự copy vào output/publish trong `LiveChat.Api.csproj`) để Groq API bám sát thông tin dịch vụ, quy trình 5 bước, báo giá, SLA & 4 phòng ban.
 - Bổ sung bộ nạp `.env` tự động (`LoadDotEnvIfExists`) trong `Program.cs` giúp cả chế độ chạy local (`dotnet run`) lẫn Docker đều tự động nhận `GROQ_API_KEY` và `GROQ_MODEL`, kèm log trạng thái `Groq API: ENABLED/DISABLED`.

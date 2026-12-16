@@ -50,66 +50,72 @@ export const CHAT_WALLPAPERS = {
   cloud_pastel: {
     id: 'cloud_pastel',
     label: 'Mây xanh dịu (Mặc định)',
+    composerCls: 'bg-indigo-100/90 border-indigo-200',
     swatchStyle: {
-      backgroundImage: 'linear-gradient(135deg, #eef2ff 0%, #f0f9ff 50%, #f8fafc 100%)'
+      backgroundImage: 'linear-gradient(135deg, #93c5fd 0%, #c4b5fd 55%, #f5d0fe 100%)'
     },
     style: {
-      backgroundColor: '#f4f8ff',
-      backgroundImage: `${DOT_PATTERN_SVG}, linear-gradient(160deg, #eff6ff 0%, #f5f7ff 48%, #f8fafc 100%)`
+      backgroundColor: '#dbeafe',
+      backgroundImage: `${DOT_PATTERN_SVG}, linear-gradient(150deg, #dbeafe 0%, #e0e7ff 48%, #f3e8ff 100%)`
     }
   },
   warm_doodle: {
     id: 'warm_doodle',
-    label: 'Giấy ấm họa tiết',
+    label: 'Cam đào ấm áp',
+    composerCls: 'bg-orange-100/90 border-orange-200',
     swatchStyle: {
-      backgroundImage: 'linear-gradient(135deg, #fefce8 0%, #fff7ed 100%)'
+      backgroundImage: 'linear-gradient(135deg, #fde68a 0%, #fdba74 100%)'
     },
     style: {
-      backgroundColor: '#fdfaf3',
-      backgroundImage: `${DOODLE_PATTERN_SVG}, linear-gradient(160deg, #fefcf6 0%, #faf6ee 100%)`
+      backgroundColor: '#ffedd5',
+      backgroundImage: `${DOODLE_PATTERN_SVG}, linear-gradient(150deg, #fef3c7 0%, #ffedd5 52%, #fecdd3 100%)`
     }
   },
   mint_breeze: {
     id: 'mint_breeze',
-    label: 'Bạc hà thư giãn',
+    label: 'Bạc hà tươi mát',
+    composerCls: 'bg-emerald-100/90 border-emerald-200',
     swatchStyle: {
-      backgroundImage: 'linear-gradient(135deg, #ecfdf5 0%, #f0fdfa 100%)'
+      backgroundImage: 'linear-gradient(135deg, #6ee7b7 0%, #5eead4 55%, #7dd3fc 100%)'
     },
     style: {
-      backgroundColor: '#f1fbf7',
-      backgroundImage: `${DOT_PATTERN_SVG}, linear-gradient(160deg, #ecfdf5 0%, #f0fdfa 55%, #f8fafc 100%)`
+      backgroundColor: '#d1fae5',
+      backgroundImage: `${DOT_PATTERN_SVG}, linear-gradient(150deg, #d1fae5 0%, #ccfbf1 50%, #bae6fd 100%)`
     }
   },
   sunset_pastel: {
     id: 'sunset_pastel',
     label: 'Hoàng hôn Pastel',
+    composerCls: 'bg-rose-100/90 border-rose-200',
     swatchStyle: {
-      backgroundImage: 'linear-gradient(135deg, #fff1f2 0%, #fdf2f8 50%, #fef3c7 100%)'
+      backgroundImage: 'linear-gradient(135deg, #fda4af 0%, #e879f9 50%, #fcd34d 100%)'
     },
     style: {
-      backgroundColor: '#fdf6f8',
-      backgroundImage: `${DOODLE_PATTERN_SVG}, linear-gradient(155deg, #fff1f2 0%, #fdf4ff 55%, #fffbeb 100%)`
+      backgroundColor: '#ffe4e6',
+      backgroundImage: `${DOODLE_PATTERN_SVG}, linear-gradient(145deg, #fecdd3 0%, #f5d0fe 52%, #fde68a 100%)`
     }
   },
   lavender_mist: {
     id: 'lavender_mist',
-    label: 'Oải hương nhẹ',
+    label: 'Oải hương mộng mơ',
+    composerCls: 'bg-violet-100/90 border-violet-200',
     swatchStyle: {
-      backgroundImage: 'linear-gradient(135deg, #f5f3ff 0%, #eef2ff 100%)'
+      backgroundImage: 'linear-gradient(135deg, #c4b5fd 0%, #a5b4fc 55%, #f9a8d4 100%)'
     },
     style: {
-      backgroundColor: '#f6f5ff',
-      backgroundImage: `${DOT_PATTERN_SVG}, linear-gradient(160deg, #f5f3ff 0%, #eef2ff 60%, #f8fafc 100%)`
+      backgroundColor: '#ede9fe',
+      backgroundImage: `${DOT_PATTERN_SVG}, linear-gradient(150deg, #ddd6fe 0%, #e0e7ff 52%, #fce7f3 100%)`
     }
   },
   minimal_plain: {
     id: 'minimal_plain',
     label: 'Trắng xám tối giản',
+    composerCls: 'bg-slate-100 border-slate-200',
     swatchStyle: {
       backgroundColor: '#f8fafc'
     },
     style: {
-      backgroundColor: '#f8fafc',
+      backgroundColor: '#edf1f7',
       backgroundImage: 'none'
     }
   }

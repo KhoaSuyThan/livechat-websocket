@@ -33,6 +33,7 @@ import ImageLightbox from '../components/ImageLightbox';
 import NetworkLogPanel from '../components/NetworkLogPanel';
 import ProfileModal from '../components/ProfileModal';
 import UserAvatar from '../components/UserAvatar';
+import ThemePickerButton from '../components/ThemePickerButton';
 
 export default function CustomerChatPage({ user, token, onUserUpdated, onLogout }) {
   const {
@@ -342,10 +343,6 @@ export default function CustomerChatPage({ user, token, onUserUpdated, onLogout 
         onToggleSimulateOffline={toggleSimulateOffline}
         soundEnabled={soundEnabled}
         onToggleSound={toggleSound}
-        chatThemeId={chatThemeId}
-        onChangeTheme={setChatTheme}
-        wallpaperId={wallpaperId}
-        onChangeWallpaper={setWallpaper}
         onOpenProfile={() => setShowProfile(true)}
         showLogs={showLogs}
         onToggleLogs={() => setShowLogs((v) => !v)}
@@ -353,10 +350,10 @@ export default function CustomerChatPage({ user, token, onUserUpdated, onLogout 
       />
 
       <div className="flex-1 flex min-h-0">
-        {/* Cot trai: Nut tao cuoc tro chuyen moi + Lich su cac phien da mo */}
-        <aside className="w-72 bg-white border-r border-slate-200 flex flex-col shrink-0">
-          <div className="p-3 border-b border-slate-200 space-y-2">
-            <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+        {/* Cot trai: Nut tao cuoc tro chuyen moi + Lich su cac phien da mo (nen pastel xanh tim ro net) */}
+        <aside className="w-72 bg-gradient-to-b from-indigo-100/80 via-sky-50/80 to-slate-200/70 border-r border-indigo-200/80 flex flex-col shrink-0">
+          <div className="p-3 border-b border-indigo-200/70 space-y-2 bg-indigo-100/60">
+            <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-600">
               Cuộc trò chuyện của bạn
             </h2>
             <button
@@ -365,10 +362,10 @@ export default function CustomerChatPage({ user, token, onUserUpdated, onLogout 
                 setSelectedId(null);
                 setPendingProject('');
               }}
-              className={`w-full inline-flex items-center justify-center gap-1.5 py-2 rounded-lg text-xs font-medium transition ${
+              className={`w-full inline-flex items-center justify-center gap-1.5 py-2 rounded-xl text-xs font-semibold transition ${
                 selectedId === null
                   ? 'bg-indigo-600 text-white shadow-sm'
-                  : 'bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200'
+                  : 'bg-white hover:bg-indigo-50 text-indigo-700 border border-indigo-200 shadow-2xs'
               }`}
             >
               <PlusCircle className="w-4 h-4" />
@@ -376,9 +373,9 @@ export default function CustomerChatPage({ user, token, onUserUpdated, onLogout 
             </button>
           </div>
 
-          <div className="flex-1 overflow-y-auto divide-y divide-slate-100">
+          <div className="flex-1 overflow-y-auto p-2.5 space-y-2">
             {sessions.length === 0 && (
-              <div className="p-4 text-xs text-slate-400 text-center">
+              <div className="p-4 text-xs text-slate-500 text-center">
                 Chưa có lịch sử phiên chat. Bạn có thể bắt đầu ngay ở khung chat bên phải.
               </div>
             )}
@@ -387,10 +384,10 @@ export default function CustomerChatPage({ user, token, onUserUpdated, onLogout 
                 key={s.id}
                 type="button"
                 onClick={() => setSelectedId(s.id)}
-                className={`w-full text-left p-3 transition hover:bg-slate-50 ${
+                className={`w-full text-left p-3 rounded-xl border transition ${
                   selectedId === s.id
-                    ? 'bg-indigo-50/70 border-l-4 border-indigo-600'
-                    : ''
+                    ? 'bg-white border-indigo-500 ring-2 ring-indigo-500/15 shadow-sm'
+                    : 'bg-white/95 hover:bg-white border-slate-200/90 hover:border-slate-300 shadow-2xs'
                 }`}
               >
                 <div className="flex items-center justify-between gap-2 mb-1">
@@ -449,7 +446,7 @@ export default function CustomerChatPage({ user, token, onUserUpdated, onLogout 
           {!activeSession ? (
             /* Khung chat moi mo ngay khi dang nhap: Chatbot chao + chon Du an + chon Phong ban + FAQ */
             <>
-              <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between gap-3 bg-white">
+              <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between gap-3 bg-white shadow-2xs z-10">
                 <div className="flex items-center gap-2.5">
                   <div className="w-9 h-9 rounded-full bg-indigo-600 text-white flex items-center justify-center shrink-0">
                     <Bot className="w-5 h-5" />
@@ -473,109 +470,157 @@ export default function CustomerChatPage({ user, token, onUserUpdated, onLogout 
                     </div>
                   </div>
                 </div>
+                <ThemePickerButton
+                  chatThemeId={chatThemeId}
+                  onChangeTheme={setChatTheme}
+                  wallpaperId={wallpaperId}
+                  onChangeWallpaper={setWallpaper}
+                />
               </div>
 
               <div
                 className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4"
                 style={chatWallpaper?.style}
               >
-                {/* Bong bong chao cua Chatbot (gon gang, chi hien du an cua rieng khach hang) */}
+                {/* The chao Chatbot chuyen nghiep (chon du an bang click, luoi 2x2 phong ban gon deu) */}
                 <div className="flex items-start gap-2.5 max-w-xl">
                   <div className="w-8 h-8 rounded-full bg-indigo-600 text-white flex items-center justify-center shrink-0 mt-0.5 shadow-sm">
                     <Bot className="w-4 h-4" />
                   </div>
-                  <div className="bg-white/95 backdrop-blur-sm border border-slate-200 rounded-2xl rounded-tl-sm px-3.5 py-3 shadow-sm space-y-2.5">
-                    <p className="text-xs sm:text-sm text-slate-800">
-                      Chào <strong>{user.fullName}</strong>! Chọn phòng ban để kết nối nhân viên hoặc hỏi nhanh bên dưới:
-                    </p>
+                  <div className="flex-1 bg-white/95 backdrop-blur-sm border border-slate-200/90 rounded-2xl rounded-tl-sm shadow-sm overflow-hidden">
+                    {/* Header loi chao */}
+                    <div className="px-4 py-3 bg-gradient-to-r from-indigo-50/80 via-white to-white border-b border-slate-100">
+                      <p className="text-sm font-semibold text-slate-900">
+                        Xin chào {user.fullName}!
+                      </p>
+                      <p className="text-xs text-slate-500 mt-0.5">
+                        Chọn dự án và phòng ban để kết nối nhân viên, hoặc hỏi nhanh Trợ lý ảo bên dưới.
+                      </p>
+                    </div>
 
-                    {/* Chon du an (chi hien dung du an cua user nay) */}
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500">
-                        <Layers className="w-3.5 h-3.5 text-indigo-600" />
-                        Dự án:
-                      </span>
-                      <select
-                        value={pendingProject}
-                        onChange={(e) => setPendingProject(e.target.value)}
-                        className="text-xs px-2.5 py-1 rounded-lg border border-slate-200 bg-slate-50 text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                      >
-                        <option value="">-- Chọn dự án (tùy chọn) --</option>
-                        {projectOptions.map((proj) => (
-                          <option key={proj} value={proj}>
-                            {proj}
-                          </option>
+                    <div className="p-4 space-y-3.5">
+                      {/* 1. Chon du an dang nut bam (chi hien du an rieng cua khach hang) */}
+                      <div>
+                        <div className="flex items-center justify-between mb-1.5">
+                          <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                            <Layers className="w-3.5 h-3.5 text-indigo-600" />
+                            Dự án liên quan
+                          </span>
+                          <span className="text-[10px] text-slate-400">
+                            {myProjects.length > 0 ? `${myProjects.length} dự án của bạn` : 'Tùy chọn'}
+                          </span>
+                        </div>
+                        <div className="flex flex-wrap gap-1.5">
+                          {projectOptions.map((proj) => {
+                            const active = pendingProject === proj;
+                            const ownedMeta = myProjects.find((p) => p.name === proj);
+                            return (
+                              <button
+                                key={proj}
+                                type="button"
+                                onClick={() => setPendingProject(active ? '' : proj)}
+                                title={ownedMeta ? `${ownedMeta.statusLabel} — ${ownedMeta.summary || ''}` : 'Tư vấn làm dự án mới'}
+                                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-medium transition ${
+                                  active
+                                    ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs'
+                                    : 'bg-slate-50/80 hover:bg-indigo-50/70 hover:border-indigo-300 text-slate-700 border-slate-200'
+                                }`}
+                              >
+                                {active && <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />}
+                                <span>{proj}</span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      {/* 2. Chon phong ban dang luoi 2x2 gon dep */}
+                      <div>
+                        <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 mb-1.5">
+                          Kết nối phòng ban
+                        </div>
+                        <div className="grid grid-cols-2 gap-2">
+                          {DEPARTMENTS.map((dept) => (
+                            <button
+                              key={dept.code}
+                              type="button"
+                              disabled={creating}
+                              title={dept.description}
+                              onClick={() =>
+                                startNewSession({
+                                  department: dept.code,
+                                  projectName: pendingProject || null
+                                })
+                              }
+                              className="group flex items-center justify-between gap-2 px-3 py-2 rounded-xl border border-slate-200 hover:border-indigo-400 hover:bg-indigo-50/40 bg-white transition text-left disabled:opacity-50"
+                            >
+                              <div className="flex items-center gap-2 min-w-0">
+                                <span
+                                  className={`inline-flex items-center justify-center w-6 h-6 rounded-lg border shrink-0 ${dept.badgeCls}`}
+                                >
+                                  {renderDeptIcon(dept.code, 'w-3.5 h-3.5')}
+                                </span>
+                                <div className="min-w-0">
+                                  <div className="text-xs font-semibold text-slate-800 leading-tight">
+                                    {dept.shortLabel}
+                                  </div>
+                                  <div className="text-[11px] text-slate-500 truncate leading-tight mt-0.5">
+                                    {dept.label}
+                                  </div>
+                                </div>
+                              </div>
+                              <span className="text-slate-300 group-hover:text-indigo-600 text-xs transition shrink-0">
+                                →
+                              </span>
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      {/* 3. Hoi nhanh FAQ cong ty */}
+                      <div className="flex flex-wrap items-center gap-1.5 pt-2.5 border-t border-slate-100">
+                        <span className="text-[11px] font-medium text-slate-400 mr-0.5">Hỏi nhanh:</span>
+                        {[
+                          { short: 'Dịch vụ', text: COMPANY_FAQ_SUGGESTIONS[0].text },
+                          { short: 'Quy trình', text: COMPANY_FAQ_SUGGESTIONS[1].text },
+                          { short: 'Báo giá', text: COMPANY_FAQ_SUGGESTIONS[2].text },
+                          { short: 'Bảo hành', text: COMPANY_FAQ_SUGGESTIONS[3].text }
+                        ].map((faq) => (
+                          <button
+                            key={faq.short}
+                            type="button"
+                            disabled={creating}
+                            onClick={() =>
+                              startNewSession({
+                                initialMessage: faq.text,
+                                department: null,
+                                projectName: pendingProject || null
+                              })
+                            }
+                            className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-indigo-50 hover:text-indigo-700 text-[11px] font-medium text-slate-600 transition disabled:opacity-50"
+                          >
+                            {faq.short}
+                          </button>
                         ))}
-                      </select>
-                      {myProjects.length === 0 && (
-                        <span className="text-[11px] text-slate-400">(Chưa có dự án đang triển khai)</span>
-                      )}
-                    </div>
-
-                    {/* 4 nut phong ban gon tren 1 hang */}
-                    <div className="flex flex-wrap gap-1.5">
-                      {DEPARTMENTS.map((dept) => (
-                        <button
-                          key={dept.code}
-                          type="button"
-                          disabled={creating}
-                          title={dept.description}
-                          onClick={() =>
-                            startNewSession({
-                              department: dept.code,
-                              projectName: pendingProject || null
-                            })
-                          }
-                          className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full border text-xs font-semibold transition bg-white hover:shadow-sm disabled:opacity-50 ${dept.badgeCls}`}
-                        >
-                          {renderDeptIcon(dept.code, 'w-3.5 h-3.5')}
-                          <span>{dept.shortLabel} · {dept.label}</span>
-                        </button>
-                      ))}
-                    </div>
-
-                    {/* 4 nut FAQ ngan gon */}
-                    <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-slate-100">
-                      <span className="text-[11px] text-slate-400">Hỏi nhanh:</span>
-                      {[
-                        { short: 'Dịch vụ', text: COMPANY_FAQ_SUGGESTIONS[0].text },
-                        { short: 'Quy trình', text: COMPANY_FAQ_SUGGESTIONS[1].text },
-                        { short: 'Báo giá', text: COMPANY_FAQ_SUGGESTIONS[2].text },
-                        { short: 'Bảo hành', text: COMPANY_FAQ_SUGGESTIONS[3].text }
-                      ].map((faq) => (
-                        <button
-                          key={faq.short}
-                          type="button"
-                          disabled={creating}
-                          onClick={() =>
-                            startNewSession({
-                              initialMessage: faq.text,
-                              department: null,
-                              projectName: pendingProject || null
-                            })
-                          }
-                          className="px-2.5 py-0.5 rounded-full bg-violet-50 hover:bg-violet-100 border border-violet-200 text-[11px] font-medium text-violet-800 transition disabled:opacity-50"
-                        >
-                          {faq.short}
-                        </button>
-                      ))}
+                      </div>
                     </div>
                   </div>
                 </div>
               </div>
 
-              {/* O nhap tin nhan san sang ngay khi dang nhap */}
+              {/* O nhap tin nhan san sang ngay khi dang nhap (doi mau theo anh nen) */}
               <form
                 onSubmit={handleNewChatFormSubmit}
-                className="p-3 border-t border-slate-200 bg-white flex items-center gap-2"
+                className={`p-3 border-t flex items-center gap-2 transition-colors ${chatWallpaper?.composerCls || 'bg-white border-slate-200'}`}
               >
                 <input
                   type="text"
+                  maxLength={2000}
                   value={newChatText}
                   disabled={creating}
                   onChange={(e) => setNewChatText(e.target.value)}
                   placeholder="Nhập câu hỏi cho Trợ lý ảo (ví dụ: báo giá làm web, quy trình triển khai, báo lỗi...)"
-                  className="flex-1 px-3.5 py-2.5 text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  className="flex-1 px-3.5 py-2.5 text-sm bg-white border border-slate-300/90 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500"
                 />
                 <button
                   type="submit"
@@ -589,7 +634,7 @@ export default function CustomerChatPage({ user, token, onUserUpdated, onLogout 
             </>
           ) : (
             <>
-              <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between gap-3 bg-white">
+              <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between gap-3 bg-white shadow-2xs z-10">
                 <div className="flex items-center gap-2.5">
                   <UserAvatar
                     name={activeSession.agentName || 'Trợ lý ảo'}
@@ -630,6 +675,13 @@ export default function CustomerChatPage({ user, token, onUserUpdated, onLogout 
                 </div>
 
                 <div className="flex items-center gap-2">
+                  <ThemePickerButton
+                    chatThemeId={chatThemeId}
+                    onChangeTheme={setChatTheme}
+                    wallpaperId={wallpaperId}
+                    onChangeWallpaper={setWallpaper}
+                  />
+
                   <button
                     type="button"
                     onClick={() => setShowMediaDrawer((v) => !v)}
@@ -784,6 +836,7 @@ export default function CustomerChatPage({ user, token, onUserUpdated, onLogout 
                 userRole={user.role}
                 disabled={activeSession.status === 'CLOSED'}
                 theme={chatTheme}
+                wallpaper={chatWallpaper}
                 placeholder={
                   activeSession.status === 'CLOSED'
                     ? 'Phiên hỗ trợ đã kết thúc'

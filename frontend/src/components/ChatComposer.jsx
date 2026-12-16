@@ -55,6 +55,7 @@ export default function ChatComposer({
   disabled,
   placeholder,
   theme,
+  wallpaper,
   quickReplies = [],
   replyingTo,
   editingMsg,
@@ -616,8 +617,8 @@ export default function ChatComposer({
           </div>
         </div>
       ) : (
-        /* Thanh nhap lieu chinh */
-        <form onSubmit={handleSubmit} className="p-2.5 flex items-end gap-1.5">
+        /* Thanh nhap lieu chinh (doi mau dong bo theo anh nen khung chat) */
+        <form onSubmit={handleSubmit} className={`p-2.5 flex items-end gap-1.5 border-t transition-colors ${wallpaper?.composerCls || 'bg-white border-slate-200'}`}>
           <input
             ref={fileInputRef}
             type="file"
@@ -685,6 +686,7 @@ export default function ChatComposer({
           <textarea
             ref={inputRef}
             rows={1}
+            maxLength={2000}
             disabled={disabled}
             value={text}
             onPaste={handlePaste}

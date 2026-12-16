@@ -2,6 +2,10 @@ import { useState } from 'react';
 import { MessageSquare, Eye, EyeOff } from 'lucide-react';
 import { authApi } from '../services/api';
 
+const DEFAULT_DEMO_PASSWORD = '12345678@Khoa';
+const USERNAME_REGEX = /^[a-zA-Z0-9_.-]{3,30}$/;
+const STRONG_PASSWORD_REGEX = /^(?=.*[A-Za-z])(?=.*\d)(?=.*[^A-Za-z\d\s]).{8,100}$/;
+
 const FIXED_STAFF_ACCOUNTS = [
   { username: 'pm1', label: 'PM', cls: 'bg-amber-50 hover:bg-amber-100 text-amber-800 border-amber-200' },
   { username: 'ba1', label: 'BA', cls: 'bg-sky-50 hover:bg-sky-100 text-sky-700 border-sky-200' },
@@ -27,9 +31,25 @@ export default function LoginPage({ onLoginSuccess }) {
     e.preventDefault();
     setError('');
 
-    if (mode === 'register' && password !== confirmPassword) {
-      setError('Mật khẩu nhập lại không khớp.');
-      return;
+    if (mode === 'register') {
+      const trimmedName = fullName.trim();
+      const trimmedUser = username.trim();
+      if (trimmedName.length < 2 || trimmedName.length > 100) {
+        setError('Họ và tên phải từ 2 đến 100 ký tự.');
+        return;
+      }
+      if (!USERNAME_REGEX.test(trimmedUser)) {
+        setError('Tên đăng nhập gồm 3–30 ký tự không dấu (chữ, số, ".", "_", "-"), không chứa khoảng trắng.');
+        return;
+      }
+      if (!STRONG_PASSWORD_REGEX.test(password)) {
+        setError('Mật khẩu phải tối thiểu 8 ký tự, gồm ít nhất 1 chữ cái, 1 chữ số và 1 ký tự đặc biệt.');
+        return;
+      }
+      if (password !== confirmPassword) {
+        setError('Mật khẩu nhập lại không khớp.');
+        return;
+      }
     }
 
     setLoading(true);
@@ -108,6 +128,8 @@ export default function LoginPage({ onLoginSuccess }) {
               <input
                 type="text"
                 required
+                minLength={2}
+                maxLength={100}
                 value={fullName}
                 onChange={(e) => setFullName(e.target.value)}
                 placeholder="Ví dụ: Nguyễn Văn An"
@@ -121,9 +143,11 @@ export default function LoginPage({ onLoginSuccess }) {
             <input
               type="text"
               required
+              minLength={3}
+              maxLength={30}
               value={username}
               onChange={(e) => setUsername(e.target.value)}
-              placeholder="username"
+              placeholder="username (không dấu, 3-30 ký tự)"
               className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
             />
           </div>
@@ -134,9 +158,11 @@ export default function LoginPage({ onLoginSuccess }) {
               <input
                 type={showPassword ? 'text' : 'password'}
                 required
+                minLength={mode === 'register' ? 8 : 1}
+                maxLength={100}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder="••••••"
+                placeholder={mode === 'register' ? 'Tối thiểu 8 ký tự (chữ, số, ký tự đặc biệt)' : '••••••••'}
                 className="w-full pl-3 pr-10 py-2 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
               />
               <button
@@ -187,11 +213,13 @@ export default function LoginPage({ onLoginSuccess }) {
 
         <div className="mt-6 pt-4 border-t border-slate-200 space-y-2.5">
           <div>
-            <p className="text-xs text-slate-500 mb-1.5 font-medium">Khách hàng mẫu (Mật khẩu: 123456):</p>
+            <p className="text-xs text-slate-500 mb-1.5 font-medium">
+              Khách hàng mẫu (Mật khẩu: <span className="font-mono text-slate-700">{DEFAULT_DEMO_PASSWORD}</span>):
+            </p>
             <div className="flex flex-wrap gap-1.5">
               <button
                 type="button"
-                onClick={() => quickFill('customer1', '123456')}
+                onClick={() => quickFill('customer1', DEFAULT_DEMO_PASSWORD)}
                 className="px-2.5 py-1 rounded-md bg-slate-100 hover:bg-slate-200 text-xs font-medium text-slate-700 border border-slate-200 transition"
                 title="Có sẵn 2 dự án cố định"
               >
@@ -199,7 +227,7 @@ export default function LoginPage({ onLoginSuccess }) {
               </button>
               <button
                 type="button"
-                onClick={() => quickFill('customer2', '123456')}
+                onClick={() => quickFill('customer2', DEFAULT_DEMO_PASSWORD)}
                 className="px-2.5 py-1 rounded-md bg-slate-100 hover:bg-slate-200 text-xs font-medium text-slate-700 border border-slate-200 transition"
                 title="Chưa có dự án nào"
               >
@@ -217,7 +245,7 @@ export default function LoginPage({ onLoginSuccess }) {
                 <button
                   key={acc.username}
                   type="button"
-                  onClick={() => quickFill(acc.username, '123456')}
+                  onClick={() => quickFill(acc.username, DEFAULT_DEMO_PASSWORD)}
                   className={`px-2 py-1 rounded-md text-xs font-medium border transition ${acc.cls}`}
                 >
                   {acc.label}

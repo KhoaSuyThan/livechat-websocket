@@ -70,6 +70,15 @@ var app = builder.Build();
 // Tu dong khoi tao schema PostgreSQL va seeding du lieu mau khi ung dung khoi dong
 await InitializeDatabaseAsync(app.Services);
 
+// Gan cac HTTP Security Headers co ban chong MIME sniffing & Clickjacking
+app.Use(async (context, next) =>
+{
+    context.Response.Headers["X-Content-Type-Options"] = "nosniff";
+    context.Response.Headers["X-Frame-Options"] = "DENY";
+    context.Response.Headers["Referrer-Policy"] = "strict-origin-when-cross-origin";
+    await next();
+});
+
 app.UseCors();
 
 // Phuc vu React SPA build san trong wwwroot (Single-Origin Deployment)
@@ -357,30 +366,41 @@ static async Task InitializeDatabaseAsync(IServiceProvider services)
                 ("customer2", "Khách hàng Minh Anh", UserRoles.Customer, null)
             };
 
-            var existingUsernames = await db.Users.Select(u => u.Username).ToListAsync();
-            var existingUserSet = new HashSet<string>(existingUsernames, StringComparer.OrdinalIgnoreCase);
+            const string defaultSeedPassword = "12345678@Khoa";
+            var existingUsers = await db.Users.ToListAsync();
+            var existingByUsername = existingUsers.ToDictionary(u => u.Username, StringComparer.OrdinalIgnoreCase);
             var addedUsers = new List<User>();
+            var upgradedPasswordCount = 0;
 
             foreach (var su in seedUsers)
             {
-                if (!existingUserSet.Contains(su.Username))
+                if (!existingByUsername.TryGetValue(su.Username, out var existingUser))
                 {
                     addedUsers.Add(new User
                     {
                         Username = su.Username,
-                        PasswordHash = BCrypt.Net.BCrypt.HashPassword("123456"),
+                        PasswordHash = BCrypt.Net.BCrypt.HashPassword(defaultSeedPassword),
                         FullName = su.FullName,
                         Role = su.Role,
                         Department = su.Department
                     });
                 }
+                else if (BCrypt.Net.BCrypt.Verify("123456", existingUser.PasswordHash))
+                {
+                    // Tu dong nang cap mat khau mau cu (123456) len mat khau manh moi (12345678@Khoa)
+                    existingUser.PasswordHash = BCrypt.Net.BCrypt.HashPassword(defaultSeedPassword);
+                    upgradedPasswordCount++;
+                }
             }
 
-            if (addedUsers.Count > 0)
+            if (addedUsers.Count > 0 || upgradedPasswordCount > 0)
             {
-                db.Users.AddRange(addedUsers);
+                if (addedUsers.Count > 0) db.Users.AddRange(addedUsers);
                 await db.SaveChangesAsync();
-                logger.LogInformation("Seeded {Count} default users (password: 123456).", addedUsers.Count);
+                logger.LogInformation(
+                    "Seeded {Added} default users and upgraded {Upgraded} legacy seed passwords.",
+                    addedUsers.Count,
+                    upgradedPasswordCount);
             }
 
             // Dam bao cac tai khoan nhan vien cu (agent1/agent2) deu co bo phan mac dinh
@@ -454,29 +474,71 @@ static async Task SeedDefaultQuickRepliesAsync(AppDbContext db, ILogger logger)
 
 static async Task SeedCustomerProjectsAsync(AppDbContext db, ILogger logger)
 {
-    // Set cung 2 du an cho customer1; customer2 khong co du an nao (chi thay tuy chon Du an moi)
+    // Set cung 2 du an that cho customer1 (Live Chat Support & GreenKitchen); customer2 khong co du an nao
     var customer1 = await db.Users.FirstOrDefaultAsync(u => u.Username == "customer1");
     if (customer1 == null) return;
 
-    var hasProjects = await db.CustomerProjects.AnyAsync(p => p.CustomerId == customer1.Id);
-    if (hasProjects) return;
+    var existingProjects = await db.CustomerProjects
+        .Where(p => p.CustomerId == customer1.Id)
+        .OrderBy(p => p.Id)
+        .ToListAsync();
 
-    db.CustomerProjects.AddRange(
-        new CustomerProject
-        {
-            CustomerId = customer1.Id,
-            Name = "Web Bán Hàng ShopX",
-            StatusLabel = "Đang vận hành · Bảo hành",
-            Summary = "Website E-Commerce React/.NET, còn hạn bảo hành miễn phí đến 06/2027."
-        },
-        new CustomerProject
-        {
-            CustomerId = customer1.Id,
-            Name = "App Đặt Lịch MediCare",
-            StatusLabel = "Đang phát triển · Sprint 3",
-            Summary = "Ứng dụng Mobile Flutter đặt lịch khám, dự kiến UAT cuối tháng."
-        }
-    );
-    await db.SaveChangesAsync();
-    logger.LogInformation("Seeded 2 fixed projects for customer1.");
+    const string proj1Name = "Live Chat Support";
+    const string proj1Status = "Đang vận hành · Đồ án LTMMT";
+    const string proj1Summary = "WebSocket thuần (.NET 8 + React + PostgreSQL 16), Round-Robin, Outbox Sync, RTT & Rate Limiting.";
+
+    const string proj2Name = "GreenKitchen";
+    const string proj2Status = "Đang bảo trì · Mobile Flutter";
+    const string proj2Summary = "Ứng dụng Flutter + Firebase (Auth, Firestore, Storage) tra cứu, dịch & chia sẻ công thức nấu ăn có duyệt Admin.";
+
+    if (existingProjects.Count == 0)
+    {
+        db.CustomerProjects.AddRange(
+            new CustomerProject
+            {
+                CustomerId = customer1.Id,
+                Name = proj1Name,
+                StatusLabel = proj1Status,
+                Summary = proj1Summary
+            },
+            new CustomerProject
+            {
+                CustomerId = customer1.Id,
+                Name = proj2Name,
+                StatusLabel = proj2Status,
+                Summary = proj2Summary
+            }
+        );
+        await db.SaveChangesAsync();
+        logger.LogInformation("Seeded 2 fixed projects (Live Chat Support & GreenKitchen) for customer1.");
+        return;
+    }
+
+    // Tu dong nang cap ten 2 du an mau cu sang ten ngan gon moi neu dang ton tai trong DB
+    var legacy1 = existingProjects.FirstOrDefault(p =>
+        p.Name == "Web Bán Hàng ShopX" || p.Name == "Hệ thống Live Chat Support (LTMMT)");
+    var legacy2 = existingProjects.FirstOrDefault(p =>
+        p.Name == "App Đặt Lịch MediCare" || p.Name == "App Công thức nấu ăn GreenKitchen");
+    var changed = false;
+
+    if (legacy1 != null)
+    {
+        legacy1.Name = proj1Name;
+        legacy1.StatusLabel = proj1Status;
+        legacy1.Summary = proj1Summary;
+        changed = true;
+    }
+    if (legacy2 != null)
+    {
+        legacy2.Name = proj2Name;
+        legacy2.StatusLabel = proj2Status;
+        legacy2.Summary = proj2Summary;
+        changed = true;
+    }
+
+    if (changed)
+    {
+        await db.SaveChangesAsync();
+        logger.LogInformation("Upgraded customer1 sample projects to Live Chat Support & GreenKitchen.");
+    }
 }

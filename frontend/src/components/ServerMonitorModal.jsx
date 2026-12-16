@@ -1,6 +1,13 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Activity, RefreshCw, X, Server, Users, ArrowUpDown } from 'lucide-react';
+import { Activity, RefreshCw, X, Server, Users, ArrowUpDown, ShieldAlert, Gauge } from 'lucide-react';
 import { monitorApi } from '../services/api';
+
+function formatBytes(bytes) {
+  const value = Number(bytes) || 0;
+  if (value < 1024) return `${value} B`;
+  if (value < 1024 * 1024) return `${(value / 1024).toFixed(1)} KB`;
+  return `${(value / (1024 * 1024)).toFixed(2)} MB`;
+}
 
 /**
  * Bang giam sat ket noi WebSocket thoi gian thuc tren Server (phuc vu demo/bao ve mon LTM)
@@ -79,36 +86,53 @@ export default function ServerMonitorModal({ isOpen, onClose }) {
 
           {ws && stats && (
             <>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
                 <div className="p-3 rounded-xl border border-slate-200 bg-indigo-50/50">
                   <div className="flex items-center gap-1.5 text-xs text-indigo-700 font-medium">
                     <Server className="w-3.5 h-3.5" /> Socket đang mở
                   </div>
                   <div className="text-2xl font-bold text-slate-900 mt-1">{ws.activeSocketCount}</div>
-                </div>
-
-                <div className="p-3 rounded-xl border border-slate-200 bg-emerald-50/50">
-                  <div className="flex items-center gap-1.5 text-xs text-emerald-700 font-medium">
-                    <Users className="w-3.5 h-3.5" /> User đang Online
-                  </div>
-                  <div className="text-2xl font-bold text-slate-900 mt-1">{ws.onlineUserCount}</div>
+                  <div className="text-[11px] text-slate-500">User Online: {ws.onlineUserCount}</div>
                 </div>
 
                 <div className="p-3 rounded-xl border border-slate-200 bg-sky-50/50">
                   <div className="flex items-center gap-1.5 text-xs text-sky-700 font-medium">
-                    <ArrowUpDown className="w-3.5 h-3.5" /> Gói tin (Nhận / Gửi)
+                    <ArrowUpDown className="w-3.5 h-3.5" /> Gói tin (↓ / ↑)
                   </div>
                   <div className="text-lg font-bold text-slate-900 mt-1">
                     {ws.totalPacketsReceived} / {ws.totalPacketsSent}
                   </div>
+                  <div className="text-[11px] text-slate-500">Tổng gói WebSocket</div>
+                </div>
+
+                <div className="p-3 rounded-xl border border-slate-200 bg-emerald-50/50">
+                  <div className="flex items-center gap-1.5 text-xs text-emerald-700 font-medium">
+                    <Gauge className="w-3.5 h-3.5" /> Lưu lượng (↓ / ↑)
+                  </div>
+                  <div className="text-sm font-bold text-slate-900 mt-1.5 font-mono">
+                    {formatBytes(ws.totalBytesReceived)} / {formatBytes(ws.totalBytesSent)}
+                  </div>
+                  <div className="text-[11px] text-slate-500">Tổng bytes nhận/gửi</div>
+                </div>
+
+                <div className="p-3 rounded-xl border border-slate-200 bg-rose-50/50">
+                  <div className="flex items-center gap-1.5 text-xs text-rose-700 font-medium">
+                    <ShieldAlert className="w-3.5 h-3.5" /> Chặn Rate Limit
+                  </div>
+                  <div className="text-2xl font-bold text-slate-900 mt-1">
+                    {ws.totalRateLimitedPackets ?? 0}
+                  </div>
+                  <div className="text-[11px] text-slate-500">Ngưỡng: 10 tin / 5s</div>
                 </div>
 
                 <div className="p-3 rounded-xl border border-slate-200 bg-amber-50/50">
-                  <div className="text-xs text-amber-800 font-medium">Phiên (Chờ / Active / Đóng)</div>
+                  <div className="flex items-center gap-1.5 text-xs text-amber-800 font-medium">
+                    <Users className="w-3.5 h-3.5" /> Phiên (Chờ/Active/Đóng)
+                  </div>
                   <div className="text-lg font-bold text-slate-900 mt-1">
                     {stats.waitingSessions} / {stats.activeSessions} / {stats.closedSessions}
                   </div>
-                  <div className="text-[11px] text-slate-500">Tổng tin nhắn DB: {stats.totalMessages}</div>
+                  <div className="text-[11px] text-slate-500">Tin nhắn DB: {stats.totalMessages}</div>
                 </div>
               </div>
 
@@ -125,6 +149,8 @@ export default function ServerMonitorModal({ isOpen, onClose }) {
                         <th className="px-3 py-2">Vai trò</th>
                         <th className="px-3 py-2">Địa chỉ IP</th>
                         <th className="px-3 py-2">Trạng thái</th>
+                        <th className="px-3 py-2">Ping (RTT)</th>
+                        <th className="px-3 py-2">Lưu lượng (↓ / ↑)</th>
                         <th className="px-3 py-2">Kết nối lúc</th>
                         <th className="px-3 py-2">Heartbeat gần nhất</th>
                       </tr>
@@ -132,7 +158,7 @@ export default function ServerMonitorModal({ isOpen, onClose }) {
                     <tbody className="divide-y divide-slate-100">
                       {ws.connections.length === 0 ? (
                         <tr>
-                          <td colSpan={7} className="px-3 py-4 text-center text-slate-400">
+                          <td colSpan={9} className="px-3 py-4 text-center text-slate-400">
                             Không có kết nối WebSocket nào đang mở.
                           </td>
                         </tr>
@@ -156,6 +182,12 @@ export default function ServerMonitorModal({ isOpen, onClose }) {
                             </td>
                             <td className="px-3 py-2 font-mono text-slate-600">{c.remoteIp}</td>
                             <td className="px-3 py-2 text-emerald-700 font-medium">{c.state}</td>
+                            <td className="px-3 py-2 font-mono text-slate-700">
+                              {typeof c.lastRttMs === 'number' ? `${c.lastRttMs} ms` : '—'}
+                            </td>
+                            <td className="px-3 py-2 font-mono text-slate-600">
+                              {formatBytes(c.bytesReceived)} / {formatBytes(c.bytesSent)}
+                            </td>
                             <td className="px-3 py-2 text-slate-600">
                               {new Date(c.connectedAtUtc).toLocaleTimeString('vi-VN')}
                             </td>
