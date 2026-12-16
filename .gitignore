@@ -14,6 +14,7 @@ scratch/
 .env
 backend/appsettings.Development.json
 
-# Tài liệu nặng (tuỳ chọn giữ local)
+# Tài liệu nặng & tài nguyên slide thuyết trình (chỉ giữ local)
 *.zip
 LT MMT-*/
+slide_assets/
