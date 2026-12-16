@@ -1,6 +1,8 @@
 # Hệ thống Chat hỗ trợ khách hàng trực tuyến (Live Chat Support — IT Outsource)
 
 > Đồ án môn **Lập trình mạng máy tính (LTMMT)** — Ứng dụng hỗ trợ khách hàng thời gian thực theo mô hình **Client–Server**, sử dụng **WebSocket thuần (`System.Net.WebSockets`)** trên nền TCP, **ASP.NET Core 8**, **React (Vite + TailwindCSS)** và **PostgreSQL 16**.
+>
+> **Demo trực tuyến (Render):** https://livechat-support-ltmmt.onrender.com *(Gói Free có thể mất ~30–50 giây để khởi động ở lượt mở đầu tiên).*
 
 ---
 
@@ -151,7 +153,7 @@ cd DoAnLTMMT
 Nếu muốn bật Chatbot AI bằng **Groq API**, tạo file `.env` tại thư mục gốc dự án (file này đã nằm trong `.gitignore`, không bị push lên Git):
 ```env
 GROQ_API_KEY=gsk_your_api_key_here
-GROQ_MODEL=llama-3.1-8b-instant
+GROQ_MODEL=openai/gpt-oss-20b
 ```
 *(Nếu không tạo `.env` hoặc bỏ trống `GROQ_API_KEY`, hệ thống vẫn chạy bình thường bằng Chatbot Rule-based nội bộ).*
 
@@ -234,4 +236,4 @@ node scripts/ws_load_test.mjs --url=http://localhost:8088 --clients=30 --message
 1. Push mã nguồn lên GitHub repository (đảm bảo không push file `.env`).
 2. Đăng nhập [Render](https://render.com) → chọn **New +** → **Blueprint** → chọn repository.
 3. Render tự đọc [render.yaml](render.yaml), tạo **Render PostgreSQL (Free)** và build **Docker Web Service** gộp Frontend + Backend tại `https://<app>.onrender.com`.
-4. *(Tùy chọn)* Vào tab **Environment** của Web Service trên Render, thêm `GROQ_API_KEY` và `GROQ_MODEL=llama-3.1-8b-instant` để bật Chatbot AI.
+4. *(Tùy chọn)* Vào tab **Environment** của Web Service trên Render, thêm `GROQ_API_KEY` và `GROQ_MODEL=openai/gpt-oss-20b` để bật Chatbot AI.
