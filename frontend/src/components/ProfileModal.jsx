@@ -133,8 +133,12 @@ export default function ProfileModal({ isOpen, onClose, user, onUserUpdated }) {
 
   const handleChangePassword = async (e) => {
     e.preventDefault();
-    if (newPassword.length < 4) {
-      setFeedback({ type: 'error', text: 'Mật khẩu mới cần ít nhất 4 ký tự.' });
+    const strongRegex = /^(?=.*[A-Za-z])(?=.*\d)(?=.*[^A-Za-z\d\s]).{8,100}$/;
+    if (!strongRegex.test(newPassword)) {
+      setFeedback({
+        type: 'error',
+        text: 'Mật khẩu mới tối thiểu 8 ký tự, gồm ít nhất 1 chữ cái, 1 chữ số và 1 ký tự đặc biệt.'
+      });
       return;
     }
     if (newPassword !== confirmPassword) {

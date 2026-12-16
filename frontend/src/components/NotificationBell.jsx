@@ -46,8 +46,8 @@ export default function NotificationBell({
         onClick={() => setOpen((v) => !v)}
         className={`relative inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border transition ${
           unreadCount > 0
-            ? 'bg-indigo-600 hover:bg-indigo-700 text-white border-indigo-600 shadow-sm'
-            : 'bg-white hover:bg-slate-100 text-slate-700 border-slate-200'
+            ? 'bg-indigo-500 hover:bg-indigo-400 text-white border-indigo-400 shadow-sm'
+            : 'bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-700'
         }`}
         title="Thông báo phiên chat được phân công"
       >

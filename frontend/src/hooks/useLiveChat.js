@@ -629,6 +629,27 @@ export function useLiveChat(user, token, onSelfProfileUpdated) {
             break;
           }
 
+          case 'ERROR': {
+            const errCode = packet.payload?.code;
+            const errMsg = packet.payload?.message || 'Không thể xử lý gói tin.';
+            if (errCode === 'RATE_LIMITED') {
+              showToastRef.current?.(errMsg, 'warning', 4500);
+              if (packet.sessionId && packet.clientMsgId) {
+                setMessagesBySession((prev) => {
+                  const list = prev[packet.sessionId];
+                  if (!list) return prev;
+                  return {
+                    ...prev,
+                    [packet.sessionId]: list.filter(
+                      (m) => !(m.clientMsgId === packet.clientMsgId && !m.id)
+                    )
+                  };
+                });
+              }
+            }
+            break;
+          }
+
           default:
             break;
         }

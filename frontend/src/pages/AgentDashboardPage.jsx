@@ -16,6 +16,7 @@ import NetworkLogPanel from '../components/NetworkLogPanel';
 import ServerMonitorModal from '../components/ServerMonitorModal';
 import ProfileModal from '../components/ProfileModal';
 import UserAvatar from '../components/UserAvatar';
+import ThemePickerButton from '../components/ThemePickerButton';
 
 export default function AgentDashboardPage({ user, token, onUserUpdated, onLogout }) {
   const {
@@ -272,10 +273,6 @@ export default function AgentDashboardPage({ user, token, onUserUpdated, onLogou
         onToggleSimulateOffline={toggleSimulateOffline}
         soundEnabled={soundEnabled}
         onToggleSound={toggleSound}
-        chatThemeId={chatThemeId}
-        onChangeTheme={setChatTheme}
-        wallpaperId={wallpaperId}
-        onChangeWallpaper={setWallpaper}
         onOpenProfile={() => setShowProfile(true)}
         showLogs={showLogs}
         onToggleLogs={() => setShowLogs((v) => !v)}
@@ -298,7 +295,7 @@ export default function AgentDashboardPage({ user, token, onUserUpdated, onLogou
 
       <div className="flex-1 flex min-h-0">
         {/* Cot trai: Phien moi phan cong (cho tra loi) + Dang ho tro + Da dong */}
-        <aside className="w-80 bg-white border-r border-slate-200 flex flex-col shrink-0 overflow-y-auto">
+        <aside className="w-80 bg-gradient-to-b from-indigo-100/80 via-sky-50/80 to-slate-200/70 border-r border-indigo-200/80 flex flex-col shrink-0 overflow-y-auto">
           {/* Nhom 1: Phien moi duoc Round-Robin phan cong, Chatbot dang tiep tam */}
           <div className="p-3 border-b border-slate-200">
             <div className="flex items-center justify-between mb-2">
@@ -545,7 +542,7 @@ export default function AgentDashboardPage({ user, token, onUserUpdated, onLogou
             </div>
           ) : (
             <>
-              <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between gap-3">
+              <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between gap-3 bg-white shadow-2xs z-10">
                 <div className="flex items-center gap-2.5">
                   <UserAvatar
                     name={activeSession.customerName}
@@ -576,6 +573,13 @@ export default function AgentDashboardPage({ user, token, onUserUpdated, onLogou
                 </div>
 
                 <div className="flex items-center gap-2">
+                  <ThemePickerButton
+                    chatThemeId={chatThemeId}
+                    onChangeTheme={setChatTheme}
+                    wallpaperId={wallpaperId}
+                    onChangeWallpaper={setWallpaper}
+                  />
+
                   <button
                     type="button"
                     onClick={() => setShowQuickReplyModal(true)}
@@ -711,6 +715,7 @@ export default function AgentDashboardPage({ user, token, onUserUpdated, onLogou
                 userRole={user.role}
                 disabled={activeSession.status !== 'ACTIVE'}
                 theme={chatTheme}
+                wallpaper={chatWallpaper}
                 placeholder={
                   activeSession.status === 'CLOSED'
                     ? 'Phiên hỗ trợ đã đóng'

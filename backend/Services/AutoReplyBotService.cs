@@ -25,19 +25,26 @@ public class AutoReplyBotService
     private readonly IConfiguration _config;
     private readonly ILogger<AutoReplyBotService> _logger;
     private readonly string _companyKnowledgeBase;
+    private readonly Dictionary<string, string> _projectDocsByKey;
 
     public AutoReplyBotService(IConfiguration config, ILogger<AutoReplyBotService> logger)
     {
         _config = config;
         _logger = logger;
-        _companyKnowledgeBase = LoadCompanyKnowledgeBase();
+        _companyKnowledgeBase = LoadKnowledgeFile("company_kb.md");
+        _projectDocsByKey = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["livechat"] = LoadKnowledgeFile(Path.Combine("projects", "livechat_support.md")),
+            ["greenkitchen"] = LoadKnowledgeFile(Path.Combine("projects", "greenkitchen.md"))
+        };
 
         var hasKey = !string.IsNullOrWhiteSpace(GetGroqApiKey());
         _logger.LogInformation(
-            "AutoReplyBot initialized — Groq API: {Status} (Model: {Model}), KB loaded: {KbLength} chars.",
+            "AutoReplyBot initialized — Groq API: {Status} (Model: {Model}), KB: {KbLength} chars, Project docs: {ProjCount}.",
             hasKey ? "ENABLED" : "DISABLED (Rule-based fallback)",
             GetGroqModel(),
-            _companyKnowledgeBase.Length);
+            _companyKnowledgeBase.Length,
+            _projectDocsByKey.Values.Count(v => !string.IsNullOrWhiteSpace(v)));
     }
 
     private string? GetGroqApiKey()
@@ -53,13 +60,13 @@ public class AutoReplyBotService
         return string.IsNullOrWhiteSpace(model) ? DefaultGroqModel : model.Trim();
     }
 
-    private string LoadCompanyKnowledgeBase()
+    private string LoadKnowledgeFile(string relativePath)
     {
         var candidates = new[]
         {
-            Path.Combine(AppContext.BaseDirectory, "Data", "company_kb.md"),
-            Path.Combine(Directory.GetCurrentDirectory(), "Data", "company_kb.md"),
-            Path.Combine(Directory.GetCurrentDirectory(), "backend", "Data", "company_kb.md")
+            Path.Combine(AppContext.BaseDirectory, "Data", relativePath),
+            Path.Combine(Directory.GetCurrentDirectory(), "Data", relativePath),
+            Path.Combine(Directory.GetCurrentDirectory(), "backend", "Data", relativePath)
         };
 
         foreach (var path in candidates)
@@ -72,12 +79,26 @@ public class AutoReplyBotService
                 }
                 catch (Exception ex)
                 {
-                    _logger.LogWarning("Could not read company_kb.md at {Path}: {Msg}", path, ex.Message);
+                    _logger.LogWarning("Could not read knowledge file at {Path}: {Msg}", path, ex.Message);
                 }
             }
         }
 
         return string.Empty;
+    }
+
+    private string? ResolveProjectDoc(string projectName)
+    {
+        var lower = (projectName ?? string.Empty).ToLowerInvariant();
+        if (lower.Contains("greenkitchen") || lower.Contains("nấu ăn"))
+        {
+            return _projectDocsByKey.TryGetValue("greenkitchen", out var doc) && !string.IsNullOrWhiteSpace(doc) ? doc : null;
+        }
+        if (lower.Contains("live chat") || lower.Contains("ltmmt") || lower.Contains("livechat"))
+        {
+            return _projectDocsByKey.TryGetValue("livechat", out var doc) && !string.IsNullOrWhiteSpace(doc) ? doc : null;
+        }
+        return null;
     }
 
     public string GetWelcomeMessage(string customerName, string? department = null, string? projectName = null)
@@ -195,7 +216,7 @@ public class AutoReplyBotService
                 model,
                 messages,
                 temperature = 0.2,
-                max_tokens = 320
+                max_tokens = 420
             };
 
             using var req = new HttpRequestMessage(HttpMethod.Post, GroqEndpoint);
@@ -261,7 +282,29 @@ public class AutoReplyBotService
             sb.AppendLine("DỰ ÁN CỦA RIÊNG KHÁCH HÀNG HIỆN TẠI (chỉ sử dụng thông tin này, tuyệt đối không nhắc dự án khác):");
             foreach (var p in customerProjects)
             {
-                sb.AppendLine($"- {p.Name} | Trạng thái: {p.StatusLabel} | Chi tiết: {p.Summary}");
+                sb.AppendLine($"- {p.Name} | Trạng thái: {p.StatusLabel} | Tóm tắt: {p.Summary}");
+            }
+
+            // Chi nhung tai lieu chi tiet cho cac du an thuoc quyen so huu cua dung khach hang nay
+            var prioritizedProjects = !string.IsNullOrWhiteSpace(projectName)
+                ? customerProjects.Where(p => string.Equals(p.Name, projectName, StringComparison.OrdinalIgnoreCase)).ToList()
+                : customerProjects;
+
+            if (prioritizedProjects.Count == 0)
+            {
+                prioritizedProjects = customerProjects;
+            }
+
+            foreach (var p in prioritizedProjects)
+            {
+                var doc = ResolveProjectDoc(p.Name);
+                if (!string.IsNullOrWhiteSpace(doc))
+                {
+                    sb.AppendLine();
+                    sb.AppendLine($"=== TÀI LIỆU CHI TIẾT DỰ ÁN: {p.Name} ===");
+                    sb.AppendLine(doc);
+                    sb.AppendLine("=== HẾT TÀI LIỆU DỰ ÁN ===");
+                }
             }
         }
         else

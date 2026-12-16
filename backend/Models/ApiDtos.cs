@@ -3,9 +3,9 @@ using System.ComponentModel.DataAnnotations;
 namespace LiveChat.Api.Models;
 
 public record RegisterRequest(
-    [Required, MinLength(3), MaxLength(50)] string Username,
-    [Required, MinLength(4), MaxLength(100)] string Password,
-    [Required, MinLength(2), MaxLength(100)] string FullName,
+    [Required, RegularExpression(@"^[a-zA-Z0-9_.-]{3,30}$", ErrorMessage = "Tên đăng nhập gồm 3-30 ký tự không dấu (chữ, số, '.', '_', '-').")] string Username,
+    [Required, RegularExpression(@"^(?=.*[A-Za-z])(?=.*\d)(?=.*[^A-Za-z\d\s]).{8,100}$", ErrorMessage = "Mật khẩu tối thiểu 8 ký tự, gồm ít nhất 1 chữ cái, 1 chữ số và 1 ký tự đặc biệt.")] string Password,
+    [Required, MinLength(2, ErrorMessage = "Họ và tên tối thiểu 2 ký tự."), MaxLength(100, ErrorMessage = "Họ và tên tối đa 100 ký tự.")] string FullName,
     string? Role,
     string? Department = null
 );
@@ -32,7 +32,7 @@ public record UpdateProfileRequest(
 
 public record ChangePasswordRequest(
     [Required] string CurrentPassword,
-    [Required, MinLength(4), MaxLength(100)] string NewPassword
+    [Required, RegularExpression(@"^(?=.*[A-Za-z])(?=.*\d)(?=.*[^A-Za-z\d\s]).{8,100}$", ErrorMessage = "Mật khẩu mới tối thiểu 8 ký tự, gồm ít nhất 1 chữ cái, 1 chữ số và 1 ký tự đặc biệt.")] string NewPassword
 );
 
 public record AuthResponse(
@@ -41,9 +41,9 @@ public record AuthResponse(
 );
 
 public record CreateSessionRequest(
-    string? InitialMessage,
+    [MaxLength(2000)] string? InitialMessage,
     string? Department = null,
-    string? ProjectName = null
+    [MaxLength(120)] string? ProjectName = null
 );
 
 public record AssignSessionRequest(

@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Security.Claims;
 using System.Text.Json;
 using LiveChat.Api.Data;
@@ -14,6 +15,8 @@ namespace LiveChat.Api.Controllers;
 public class AuthController : ControllerBase
 {
     private const long MaxAvatarSizeBytes = 2 * 1024 * 1024; // 2 MB
+    private const int AuthRateLimitMaxRequests = 15; // Toi da 15 lan login/register moi phut theo IP
+    private static readonly ConcurrentDictionary<string, Queue<long>> AuthRateBuckets = new();
 
     private static readonly HashSet<string> AllowedAvatarExtensions = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -39,6 +42,11 @@ public class AuthController : ControllerBase
     [HttpPost("register")]
     public async Task<ActionResult<AuthResponse>> Register([FromBody] RegisterRequest request)
     {
+        if (!TryConsumeAuthRateLimit())
+        {
+            return StatusCode(429, new { message = "Thao tác quá nhanh. Vui lòng thử lại sau 1 phút." });
+        }
+
         var username = request.Username.Trim().ToLowerInvariant();
         if (await _db.Users.AnyAsync(u => u.Username == username))
         {
@@ -72,6 +80,11 @@ public class AuthController : ControllerBase
     [HttpPost("login")]
     public async Task<ActionResult<AuthResponse>> Login([FromBody] LoginRequest request)
     {
+        if (!TryConsumeAuthRateLimit())
+        {
+            return StatusCode(429, new { message = "Bạn đã thử đăng nhập quá nhiều lần. Vui lòng đợi 1 phút rồi thử lại." });
+        }
+
         var username = request.Username.Trim().ToLowerInvariant();
         if (username == AutoReplyBotService.BotUsername)
         {
@@ -226,6 +239,27 @@ public class AuthController : ControllerBase
         await _db.SaveChangesAsync();
 
         return Ok(new { message = "Đổi mật khẩu thành công." });
+    }
+
+    private bool TryConsumeAuthRateLimit()
+    {
+        var ip = HttpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+        var nowMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        var bucket = AuthRateBuckets.GetOrAdd(ip, _ => new Queue<long>());
+
+        lock (bucket)
+        {
+            while (bucket.Count > 0 && nowMs - bucket.Peek() > 60_000)
+            {
+                bucket.Dequeue();
+            }
+            if (bucket.Count >= AuthRateLimitMaxRequests)
+            {
+                return false;
+            }
+            bucket.Enqueue(nowMs);
+            return true;
+        }
     }
 
     private async Task<User?> GetCurrentUserEntityAsync()
