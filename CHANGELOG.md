@@ -6,6 +6,11 @@ Các cập nhật mới nhất luôn được đặt ở trên cùng.
 
 ---
 
+## [2026-12-16] - Bổ sung Favicon, ảnh Open Graph chia sẻ Messenger/Zalo, ghi chú đồ án & cập nhật README
+- Tạo favicon vector `frontend/public/favicon.svg` và ảnh Open Graph `frontend/public/og-preview.jpg`; cấu hình đầy đủ thẻ meta `og:*` và `twitter:*` trong `frontend/index.html` để hiển thị ảnh xem trước khi chia sẻ link qua Messenger, Zalo, Facebook.
+- Bổ sung dòng ghi chú web phục vụ đồ án môn Lập trình mạng máy tính (LTMMT) trên màn hình Đăng nhập (`LoginPage.jsx`).
+- Cập nhật `README.md` bổ sung link demo trực tuyến trên Render và đồng bộ cấu hình `GROQ_MODEL=openai/gpt-oss-20b`.
+
 ## [2026-12-16] - Đồng bộ màu thanh nhập tin nhắn theo ảnh nền & nền pastel nhẹ cho Sidebar
 - Bổ sung `composerCls` cho từng ảnh nền trong `theme.js` và áp dụng vào `ChatComposer.jsx`, `CustomerChatPage.jsx` và `AgentDashboardPage.jsx` để thanh nhập đổi tông màu đồng bộ theo ảnh nền khung chat.
 - Chuyển nền Sidebar lịch sử bên trái sang dải màu pastel xanh tím dịu (`from-indigo-50/80 via-slate-50 to-slate-100/90`).

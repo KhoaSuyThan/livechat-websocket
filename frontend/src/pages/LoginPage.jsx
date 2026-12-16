@@ -253,6 +253,10 @@ export default function LoginPage({ onLoginSuccess }) {
               ))}
             </div>
           </div>
+
+          <p className="pt-3 border-t border-slate-100 text-[11px] text-slate-400 text-center leading-relaxed">
+            Website phục vụ đồ án môn <strong>Lập trình mạng máy tính (LTMMT)</strong>. Dữ liệu và tài khoản mẫu chỉ dùng cho mục đích học tập &amp; demo.
+          </p>
         </div>
       </div>
     </div>
