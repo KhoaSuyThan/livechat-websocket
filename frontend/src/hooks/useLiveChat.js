@@ -541,6 +541,33 @@ export function useLiveChat(user, token, onSelfProfileUpdated) {
                 )
               );
             }
+            if (payload.systemMessage) {
+              const sysMsg = payload.systemMessage;
+              setMessagesBySession((prev) => ({
+                ...prev,
+                [sysMsg.sessionId]: mergeSessionMessages(prev[sysMsg.sessionId], [sysMsg], [])
+              }));
+            }
+            break;
+          }
+
+          case 'SESSION_DELETED': {
+            const deletedId = packet.payload?.sessionId ?? packet.sessionId;
+            if (!deletedId) return;
+            setSessions((prev) => prev.filter((s) => s.id !== deletedId));
+            setMessagesBySession((prev) => {
+              if (!prev[deletedId]) return prev;
+              const next = { ...prev };
+              delete next[deletedId];
+              return next;
+            });
+            setUnreadCounts((prev) => {
+              if (!prev[deletedId]) return prev;
+              const next = { ...prev };
+              delete next[deletedId];
+              return next;
+            });
+            setNotifications((prev) => prev.filter((n) => n.sessionId !== deletedId));
             break;
           }
 

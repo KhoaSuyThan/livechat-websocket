@@ -483,10 +483,16 @@ public class SessionsController : ControllerBase
         }
 
         var previousAgentId = session.AgentId;
+        var isSameDepartment = string.Equals(session.Department, targetDept, StringComparison.OrdinalIgnoreCase);
         var nextAgent = await _assigner.SelectNextAgentAsync(_db, targetDept, excludeAgentId: previousAgentId);
         if (nextAgent == null)
         {
-            return BadRequest(new { message = "Hiện chưa có nhân viên khả dụng trong phòng ban đích." });
+            return BadRequest(new
+            {
+                message = isSameDepartment
+                    ? "Phòng ban này chỉ có 1 nhân viên nên không thể chuyển cho người khác cùng bộ phận."
+                    : "Hiện chưa có nhân viên khả dụng trong phòng ban đích."
+            });
         }
 
         session.Department = targetDept;
@@ -495,11 +501,15 @@ public class SessionsController : ControllerBase
         session.Status = SessionStatuses.Active;
         session.BotActive = true;
 
+        var sysContent = isSameDepartment
+            ? $"Nhân viên {fullName} đã bàn giao phiên hỗ trợ trong cùng bộ phận {SupportDepartments.GetDisplayName(targetDept)} cho {nextAgent.FullName}."
+            : $"Nhân viên {fullName} đã chuyển phiên hỗ trợ sang bộ phận {SupportDepartments.GetDisplayName(targetDept)} — phân công cho {nextAgent.FullName}.";
+
         var sysMsg = new Message
         {
             SessionId = session.Id,
             SenderId = userId,
-            Content = $"Nhân viên {fullName} đã chuyển phiên hỗ trợ sang bộ phận {SupportDepartments.GetDisplayName(targetDept)} — phân công cho {nextAgent.FullName}.",
+            Content = sysContent,
             MsgType = MessageTypes.System,
             Status = MessageStatuses.Sent,
             CreatedAt = DateTime.UtcNow
@@ -602,6 +612,69 @@ public class SessionsController : ControllerBase
         }
 
         return Ok(dto);
+    }
+
+    [HttpDelete("{id:long}")]
+    public async Task<IActionResult> DeleteSession(long id)
+    {
+        var (userId, _, _) = GetCurrentUser();
+        var session = await _db.ChatSessions.FirstOrDefaultAsync(s => s.Id == id);
+        if (session == null)
+        {
+            return NotFound(new { message = "Không tìm thấy phiên hỗ trợ." });
+        }
+
+        // Chi cho phep khach hang chu phien hoac nhan vien phu trach xoa phien
+        if (session.CustomerId != userId && session.AgentId != userId)
+        {
+            return Forbid();
+        }
+
+        var customerId = session.CustomerId;
+        var agentId = session.AgentId;
+
+        // Xoa sach cac ban ghi phu thuoc theo thu tu tranh loi khoa ngoai
+        var notifications = await _db.Notifications.Where(n => n.SessionId == id).ToListAsync();
+        if (notifications.Count > 0) _db.Notifications.RemoveRange(notifications);
+
+        var msgIds = await _db.Messages.Where(m => m.SessionId == id).Select(m => m.Id).ToListAsync();
+        if (msgIds.Count > 0)
+        {
+            var reactions = await _db.MessageReactions.Where(r => msgIds.Contains(r.MessageId)).ToListAsync();
+            if (reactions.Count > 0) _db.MessageReactions.RemoveRange(reactions);
+
+            // Go lien ket reply_to_msg_id truoc khi xoa messages
+            var replyMsgs = await _db.Messages.Where(m => m.SessionId == id && m.ReplyToMsgId != null).ToListAsync();
+            foreach (var rm in replyMsgs) rm.ReplyToMsgId = null;
+            if (replyMsgs.Count > 0) await _db.SaveChangesAsync();
+
+            var messages = await _db.Messages.Where(m => m.SessionId == id).ToListAsync();
+            _db.Messages.RemoveRange(messages);
+        }
+
+        var attachments = await _db.Attachments.Where(a => a.SessionId == id).ToListAsync();
+        if (attachments.Count > 0) _db.Attachments.RemoveRange(attachments);
+
+        _db.ChatSessions.Remove(session);
+        await _db.SaveChangesAsync();
+
+        // Dong bo real-time xoa phien sang ca 2 phia
+        var deletedPacket = new ChatPacket
+        {
+            Type = PacketTypes.SessionDeleted,
+            SessionId = id,
+            SenderId = userId,
+            Timestamp = DateTime.UtcNow,
+            Payload = JsonSerializer.SerializeToElement(new { sessionId = id }, JsonOptions)
+        };
+
+        await _connectionManager.SendToUserAsync(customerId, deletedPacket);
+        if (agentId.HasValue && agentId.Value != customerId)
+        {
+            await _connectionManager.SendToUserAsync(agentId.Value, deletedPacket);
+        }
+
+        return Ok(new { sessionId = id, message = "Đã xóa phiên hỗ trợ." });
     }
 
     [HttpPost("{id:long}/rating")]

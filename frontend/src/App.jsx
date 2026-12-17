@@ -32,7 +32,13 @@ export default function App() {
     setAuth({ token, user });
   };
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
+    // Goi API logout de giai phong ngay ket noi WebSocket tren Server cho thiet bi khac dang nhap
+    try {
+      await authApi.logout();
+    } catch {
+      // Bo qua neu mat mang tam thoi
+    }
     clearAuthStorage();
     setAuth({ token: null, user: null });
   };

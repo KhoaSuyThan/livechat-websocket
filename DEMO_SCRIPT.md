@@ -2,7 +2,7 @@
 
 - **Đề tài:** Hệ thống Chat hỗ trợ khách hàng trực tuyến (Live Chat Support — WebSocket)
 - **Link Web Live:** `https://livechat-support-ltmmt.onrender.com`
-- **Mật khẩu chung các tài khoản demo:** `12345678@Khoa`
+- **Mật khẩu chung các tài khoản demo:** *(nhóm tự lưu nội bộ, không công khai trên repo)*
 - **Tổng thời lượng dự kiến:** ~18 phút trình bày & demo + ~10 phút vấn đáp = **28–30 phút**
 
 ---
@@ -26,11 +26,11 @@
 1. **Đánh thức Render Server:** Mở sẵn `https://livechat-support-ltmmt.onrender.com` trước 5 phút (tránh gói Free ngủ sau 15 phút rảnh gây chờ 30–50 giây).
 2. **Tắt thông báo riêng tư** trên Laptop 1 (Zalo, Messenger, Facebook) để không nhảy pop-up lên máy chiếu.
 3. **Mở sẵn trên Laptop 1 (Khoa):**
-   - Cửa sổ thường: Tab 1 = Slide PDF (Fullscreen), Tab 2 = Web đăng nhập sẵn **`customer1`** / `12345678@Khoa`.
-   - Cửa sổ Ẩn danh (để sẵn dưới thanh Taskbar): Đăng nhập sẵn **`dev1`** / `12345678@Khoa` và mở sẵn cửa sổ **Live Monitor**.
+   - Cửa sổ thường: Tab 1 = Slide PDF (Fullscreen), Tab 2 = Web đăng nhập sẵn **`customer1`**.
+   - Cửa sổ Ẩn danh (để sẵn dưới thanh Taskbar): Đăng nhập sẵn **`dev1`** và mở sẵn cửa sổ **Live Monitor**.
    - Lưu sẵn **1 tấm ảnh nhẹ (< 1 MB)** ngoài Desktop để kéo thả / gửi nhanh ở Cảnh 3.
-4. **Chuẩn bị sẵn trên Máy 2 (Nam):** Đang bật **4G** (tắt WiFi), đăng nhập sẵn **`pm1`** / `12345678@Khoa`.
-5. **Chuẩn bị sẵn trên Máy 3 (Huy):** Đăng nhập sẵn **`ba1`** / `12345678@Khoa`.
+4. **Chuẩn bị sẵn trên Máy 2 (Nam):** Đang bật **4G** (tắt WiFi), đăng nhập sẵn **`pm1`**.
+5. **Chuẩn bị sẵn trên Máy 3 (Huy):** Đăng nhập sẵn **`ba1`**.
 
 ---
 
@@ -126,4 +126,4 @@
 | **Render đang ngủ / load chậm lần đầu** | Nói luôn: *"Gói Free của Render vừa tự đánh thức sau thời gian rảnh (như nhược điểm ở Slide 11), chờ khoảng 20–30 giây là vào ạ."* (Đã phòng tránh ở Checklist bước 1). |
 | **Groq AI bị chậm hoặc hết hạn mức** | Hệ thống đã có sẵn **Fallback Rule-based**, vẫn tự trả lời bình thường theo từ khóa, không bị treo hay văng lỗi. |
 | **WiFi trường chặn WebSocket / quá lag** | Chuyển sang dùng **4G/Hotspot điện thoại** — vì chạy trên Render HTTPS/WSS nên đổi mạng là chạy mượt ngay. |
-| **Quên mất 1 tài khoản lúc đang demo** | Nhớ công thức cố định: Nhân viên: `pm1`, `ba1`, `dev1`..`dev3`, `qa1`..`qa2` · Khách: `customer1`, `customer2` · Mật khẩu chung tất cả: **`12345678@Khoa`**. |
+| **Quên mất 1 tài khoản lúc đang demo** | Nhớ công thức cố định: Nhân viên: `pm1`, `ba1`, `dev1`..`dev3`, `qa1`..`qa2` · Khách: `customer1`, `customer2` · dùng mật khẩu chung nội bộ của nhóm. |
