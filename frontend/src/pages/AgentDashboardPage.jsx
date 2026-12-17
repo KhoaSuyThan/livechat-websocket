@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { BellRing, MessageSquare, CheckCircle2, X, Search, Star, Zap, FolderOpen, UploadCloud, ArrowRightLeft, Layers, Bot, Trash2 } from 'lucide-react';
+import { BellRing, MessageSquare, CheckCircle2, X, Search, Star, Zap, FolderOpen, UploadCloud, ArrowRightLeft, Layers, Bot, Trash2, ArrowLeft } from 'lucide-react';
 import { quickRepliesApi, sessionsApi } from '../services/api';
 import { useLiveChat } from '../hooks/useLiveChat';
 import { DEPARTMENTS, getDepartmentInfo } from '../utils/departments';
@@ -303,7 +303,7 @@ export default function AgentDashboardPage({ user, token, onUserUpdated, onLogou
   };
 
   return (
-    <div className="h-screen flex flex-col bg-slate-100">
+    <div className="h-[100dvh] flex flex-col bg-slate-100 overflow-hidden">
       <ConnectionStatusBar
         user={user}
         wsStatus={wsStatus}
@@ -333,8 +333,12 @@ export default function AgentDashboardPage({ user, token, onUserUpdated, onLogou
       )}
 
       <div className="flex-1 flex min-h-0">
-        {/* Cot trai: Phien moi phan cong (cho tra loi) + Dang ho tro + Da dong */}
-        <aside className="w-80 bg-gradient-to-b from-indigo-100/80 via-sky-50/80 to-slate-200/70 border-r border-indigo-200/80 flex flex-col shrink-0 overflow-y-auto">
+        {/* Cot trai: Tren mobile hien toan man hinh khi chua chon phien; tren desktop luon co dinh 320px */}
+        <aside
+          className={`${
+            activeSession ? 'hidden md:flex' : 'flex'
+          } w-full md:w-80 bg-gradient-to-b from-indigo-100/80 via-sky-50/80 to-slate-200/70 border-r border-indigo-200/80 flex-col shrink-0 overflow-y-auto`}
+        >
           {/* Nhom 1: Phien moi duoc Round-Robin phan cong, Chatbot dang tiep tam */}
           <div className="p-3 border-b border-slate-200">
             <div className="flex items-center justify-between mb-2">
@@ -505,7 +509,7 @@ export default function AgentDashboardPage({ user, token, onUserUpdated, onLogou
           onDragOver={handleDragOver}
           onDragLeave={handleDragLeave}
           onDrop={handleDrop}
-          className="relative flex-1 flex flex-col min-w-0 bg-white"
+          className={`relative flex-1 ${activeSession ? 'flex' : 'hidden md:flex'} flex-col min-w-0 bg-white`}
         >
           {isDragging && (
             <div className="absolute inset-0 z-40 bg-indigo-600/15 backdrop-blur-[1px] border-2 border-dashed border-indigo-500 flex flex-col items-center justify-center pointer-events-none">
@@ -516,9 +520,9 @@ export default function AgentDashboardPage({ user, token, onUserUpdated, onLogou
             </div>
           )}
 
-          {/* Thanh tab phien chat */}
+          {/* Thanh tab phien chat (an tren mobile vi da co nut Quay lai danh sach phien) */}
           {openTabIds.length > 0 && (
-            <div className="flex items-center gap-1 px-2 pt-2 bg-slate-100 border-b border-slate-200 overflow-x-auto">
+            <div className="hidden md:flex items-center gap-1 px-2 pt-2 bg-slate-100 border-b border-slate-200 overflow-x-auto">
               {openTabIds.map((tabId) => {
                 const s = sessions.find((x) => x.id === tabId);
                 if (!s) return null;
@@ -581,18 +585,28 @@ export default function AgentDashboardPage({ user, token, onUserUpdated, onLogou
             </div>
           ) : (
             <>
-              <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between gap-3 bg-white shadow-2xs z-10">
-                <div className="flex items-center gap-2.5">
+              <div className="px-3 py-2.5 sm:px-4 sm:py-3 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 sm:gap-3 bg-white shadow-2xs z-10">
+                <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedId(null)}
+                    className="md:hidden p-1.5 -ml-1 rounded-lg text-slate-600 hover:bg-slate-100 transition shrink-0"
+                    title="Quay lại danh sách phiên"
+                    aria-label="Quay lại danh sách phiên"
+                  >
+                    <ArrowLeft className="w-5 h-5" />
+                  </button>
                   <UserAvatar
                     name={activeSession.customerName}
                     avatarUrl={activeSession.customerAvatarUrl}
                     size="md"
                     isOnline={activeSession.customerOnline}
                   />
-                  <div>
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className="font-semibold text-sm text-slate-900">
-                        Khách hàng: {activeSession.customerName}
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
+                      <span className="font-semibold text-sm text-slate-900 truncate">
+                        <span className="hidden sm:inline">Khách hàng: </span>
+                        {activeSession.customerName}
                       </span>
                       {renderDeptBadge(activeSession.department)}
                       {activeSession.projectName && (
@@ -611,7 +625,7 @@ export default function AgentDashboardPage({ user, token, onUserUpdated, onLogou
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
                   <ThemePickerButton
                     chatThemeId={chatThemeId}
                     onChangeTheme={setChatTheme}
@@ -811,7 +825,7 @@ export default function AgentDashboardPage({ user, token, onUserUpdated, onLogou
           />
         )}
 
-        {showLogs && <NetworkLogPanel logs={logs} />}
+        {showLogs && <NetworkLogPanel logs={logs} onClose={() => setShowLogs(false)} />}
       </div>
 
       <ServerMonitorModal isOpen={showMonitor} onClose={() => setShowMonitor(false)} />
