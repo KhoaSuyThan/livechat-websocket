@@ -130,7 +130,7 @@ flowchart LR
 
 ## 6. Tài khoản mẫu (tự động khởi tạo khi chạy)
 
-Tất cả tài khoản mẫu dùng chung mật khẩu **`12345678@Khoa`**:
+Tất cả tài khoản mẫu dùng chung mật khẩu demo do nhóm quản lý *(không công khai trực tiếp trong tài liệu)*:
 
 | Nhóm | Vai trò / Phòng ban | Tên đăng nhập | Ghi chú |
 | :--- | :--- | :---: | :--- |

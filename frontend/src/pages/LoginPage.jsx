@@ -2,7 +2,6 @@ import { useState } from 'react';
 import { MessageSquare, Eye, EyeOff } from 'lucide-react';
 import { authApi } from '../services/api';
 
-const DEFAULT_DEMO_PASSWORD = '12345678@Khoa';
 const USERNAME_REGEX = /^[a-zA-Z0-9_.-]{3,30}$/;
 const STRONG_PASSWORD_REGEX = /^(?=.*[A-Za-z])(?=.*\d)(?=.*[^A-Za-z\d\s]).{8,100}$/;
 
@@ -68,10 +67,11 @@ export default function LoginPage({ onLoginSuccess }) {
     }
   };
 
-  const quickFill = (u, p) => {
+  // Chi dien san ten dang nhap, khong hien va khong tu dien mat khau de tranh nguoi ngoai vao nham tai khoan mau
+  const quickFill = (u) => {
     setMode('login');
     setUsername(u);
-    setPassword(p);
+    setPassword('');
     setError('');
   };
 
@@ -214,12 +214,12 @@ export default function LoginPage({ onLoginSuccess }) {
         <div className="mt-6 pt-4 border-t border-slate-200 space-y-2.5">
           <div>
             <p className="text-xs text-slate-500 mb-1.5 font-medium">
-              Khách hàng mẫu (Mật khẩu: <span className="font-mono text-slate-700">{DEFAULT_DEMO_PASSWORD}</span>):
+              Khách hàng mẫu:
             </p>
             <div className="flex flex-wrap gap-1.5">
               <button
                 type="button"
-                onClick={() => quickFill('customer1', DEFAULT_DEMO_PASSWORD)}
+                onClick={() => quickFill('customer1')}
                 className="px-2.5 py-1 rounded-md bg-slate-100 hover:bg-slate-200 text-xs font-medium text-slate-700 border border-slate-200 transition"
                 title="Có sẵn 2 dự án cố định"
               >
@@ -227,7 +227,7 @@ export default function LoginPage({ onLoginSuccess }) {
               </button>
               <button
                 type="button"
-                onClick={() => quickFill('customer2', DEFAULT_DEMO_PASSWORD)}
+                onClick={() => quickFill('customer2')}
                 className="px-2.5 py-1 rounded-md bg-slate-100 hover:bg-slate-200 text-xs font-medium text-slate-700 border border-slate-200 transition"
                 title="Chưa có dự án nào"
               >
@@ -245,7 +245,7 @@ export default function LoginPage({ onLoginSuccess }) {
                 <button
                   key={acc.username}
                   type="button"
-                  onClick={() => quickFill(acc.username, DEFAULT_DEMO_PASSWORD)}
+                  onClick={() => quickFill(acc.username)}
                   className={`px-2 py-1 rounded-md text-xs font-medium border transition ${acc.cls}`}
                 >
                   {acc.label}
