@@ -6,6 +6,12 @@ Các cập nhật mới nhất luôn được đặt ở trên cùng.
 
 ---
 
+## [2026-12-17] - Thiết kế giao diện Responsive cho Điện thoại (Mobile)
+- **Thanh trạng thái & Chuông thông báo (`ConnectionStatusBar.jsx`, `NotificationBell.jsx`):** Bổ sung nút Menu mở danh sách phiên trên mobile, thu gọn nhãn nút bằng icon gọn gàng cho màn hình nhỏ và căn giữa dropdown Chuông thông báo tránh tràn cạnh màn hình.
+- **Giao diện Khách hàng (`CustomerChatPage.jsx`):** Đổi `h-screen` sang `h-[100dvh]`, chuyển sidebar danh sách phiên thành Slide-over Drawer có nền mờ trên mobile (tự đóng khi chọn phiên), chuyển lưới phòng ban sang 1 cột trên mobile (`grid-cols-1 sm:grid-cols-2`).
+- **Giao diện Nhân viên (`AgentDashboardPage.jsx`):** Đổi `h-screen` sang `h-[100dvh]`, áp dụng bố cục Master-Detail trên mobile (hiện toàn màn hình danh sách phiên khi chưa chọn, hiện khung chat toàn màn hình kèm nút Quay lại `ArrowLeft` khi mở phiên).
+- **Panel phụ (`NetworkLogPanel.jsx`, `SessionMediaDrawer.jsx`):** Chuyển sang chế độ overlay toàn màn hình trên mobile kèm nút đóng `X`, giữ nguyên cột phải 320px trên Desktop.
+
 ## [2026-12-17] - Cho phép chuyển giao phiên cho nhân viên khác cùng bộ phận (Dev/QA)
 - Cập nhật `RoundRobinAssignerService.cs` luôn loại trừ nhân viên hiện tại (`excludeAgentId`) khi chuyển giao và trả về `null` nếu phòng ban chỉ có 1 nhân viên (PM, BA).
 - Cập nhật `SessionsController.cs` bổ sung thông báo lỗi rõ ràng khi phòng ban chỉ có 1 người và tin nhắn hệ thống bàn giao trong cùng bộ phận.

@@ -14,7 +14,8 @@ import {
   Bot,
   Send,
   Layers,
-  Trash2
+  Trash2,
+  X
 } from 'lucide-react';
 import { projectsApi, sessionsApi } from '../services/api';
 import { useLiveChat } from '../hooks/useLiveChat';
@@ -259,6 +260,7 @@ export default function CustomerChatPage({ user, token, onUserUpdated, onLogout 
 
   const [confirmAction, setConfirmAction] = useState(null); // { type: 'close' | 'delete', sessionId }
   const [confirmLoading, setConfirmLoading] = useState(false);
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
 
   const handleCloseSession = (sessionId = activeSession?.id) => {
     if (!sessionId) return;
@@ -365,7 +367,7 @@ export default function CustomerChatPage({ user, token, onUserUpdated, onLogout 
   const activeDeptInfo = activeSession ? getDepartmentInfo(activeSession.department) : null;
 
   return (
-    <div className="h-screen flex flex-col bg-slate-100">
+    <div className="h-[100dvh] flex flex-col bg-slate-100 overflow-hidden">
       <ConnectionStatusBar
         user={user}
         wsStatus={wsStatus}
@@ -377,21 +379,45 @@ export default function CustomerChatPage({ user, token, onUserUpdated, onLogout 
         onOpenProfile={() => setShowProfile(true)}
         showLogs={showLogs}
         onToggleLogs={() => setShowLogs((v) => !v)}
+        onOpenSidebar={() => setMobileSidebarOpen(true)}
         onLogout={onLogout}
       />
 
-      <div className="flex-1 flex min-h-0">
-        {/* Cot trai: Nut tao cuoc tro chuyen moi + Lich su cac phien da mo (nen pastel xanh tim ro net) */}
-        <aside className="w-72 bg-gradient-to-b from-indigo-100/80 via-sky-50/80 to-slate-200/70 border-r border-indigo-200/80 flex flex-col shrink-0">
+      <div className="relative flex-1 flex min-h-0">
+        {/* Nen mo cho Drawer danh sach phien tren dien thoai */}
+        {mobileSidebarOpen && (
+          <div
+            className="fixed inset-0 z-30 bg-slate-900/45 backdrop-blur-[1px] md:hidden"
+            onClick={() => setMobileSidebarOpen(false)}
+          />
+        )}
+
+        {/* Cot trai: Drawer tren mobile, cot co dinh 288px tren desktop */}
+        <aside
+          className={`fixed inset-y-0 left-0 z-40 w-[85vw] max-w-xs md:static md:z-auto md:w-72 bg-gradient-to-b from-indigo-100/95 via-sky-50/95 to-slate-200/95 md:from-indigo-100/80 md:via-sky-50/80 md:to-slate-200/70 border-r border-indigo-200/80 flex flex-col shrink-0 shadow-xl md:shadow-none transition-transform duration-200 ${
+            mobileSidebarOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0'
+          }`}
+        >
           <div className="p-3 border-b border-indigo-200/70 space-y-2 bg-indigo-100/60">
-            <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-600">
-              Cuộc trò chuyện của bạn
-            </h2>
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-600">
+                Cuộc trò chuyện của bạn
+              </h2>
+              <button
+                type="button"
+                onClick={() => setMobileSidebarOpen(false)}
+                className="md:hidden p-1 rounded-lg text-slate-500 hover:bg-indigo-200/60"
+                aria-label="Đóng danh sách"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
             <button
               type="button"
               onClick={() => {
                 setSelectedId(null);
                 setPendingProject('');
+                setMobileSidebarOpen(false);
               }}
               className={`w-full inline-flex items-center justify-center gap-1.5 py-2 rounded-xl text-xs font-semibold transition ${
                 selectedId === null
@@ -413,13 +439,17 @@ export default function CustomerChatPage({ user, token, onUserUpdated, onLogout 
             {sessions.map((s) => (
               <div
                 key={s.id}
-                onClick={() => setSelectedId(s.id)}
+                onClick={() => {
+                  setSelectedId(s.id);
+                  setMobileSidebarOpen(false);
+                }}
                 role="button"
                 tabIndex={0}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' || e.key === ' ') {
                     e.preventDefault();
                     setSelectedId(s.id);
+                    setMobileSidebarOpen(false);
                   }
                 }}
                 className={`group w-full text-left p-3 rounded-xl border transition cursor-pointer ${
@@ -498,7 +528,7 @@ export default function CustomerChatPage({ user, token, onUserUpdated, onLogout 
           {!activeSession ? (
             /* Khung chat moi mo ngay khi dang nhap: Chatbot chao + chon Du an + chon Phong ban + FAQ */
             <>
-              <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between gap-3 bg-white shadow-2xs z-10">
+              <div className="px-3 py-2.5 sm:px-4 sm:py-3 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 sm:gap-3 bg-white shadow-2xs z-10">
                 <div className="flex items-center gap-2.5">
                   <div className="w-9 h-9 rounded-full bg-indigo-600 text-white flex items-center justify-center shrink-0">
                     <Bot className="w-5 h-5" />
@@ -591,7 +621,7 @@ export default function CustomerChatPage({ user, token, onUserUpdated, onLogout 
                         <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 mb-1.5">
                           Kết nối phòng ban
                         </div>
-                        <div className="grid grid-cols-2 gap-2">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                           {DEPARTMENTS.map((dept) => (
                             <button
                               key={dept.code}
@@ -686,7 +716,7 @@ export default function CustomerChatPage({ user, token, onUserUpdated, onLogout 
             </>
           ) : (
             <>
-              <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between gap-3 bg-white shadow-2xs z-10">
+              <div className="px-3 py-2.5 sm:px-4 sm:py-3 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 sm:gap-3 bg-white shadow-2xs z-10">
                 <div className="flex items-center gap-2.5">
                   <UserAvatar
                     name={activeSession.agentName || 'Trợ lý ảo'}
@@ -931,7 +961,7 @@ export default function CustomerChatPage({ user, token, onUserUpdated, onLogout 
           />
         )}
 
-        {showLogs && <NetworkLogPanel logs={logs} />}
+        {showLogs && <NetworkLogPanel logs={logs} onClose={() => setShowLogs(false)} />}
       </div>
 
       <ImageLightbox image={previewImage} onClose={() => setPreviewImage(null)} />
