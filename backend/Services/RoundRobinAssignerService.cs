@@ -6,11 +6,14 @@ using Microsoft.EntityFrameworkCore;
 namespace LiveChat.Api.Services;
 
 /// <summary>
-/// Dich vu phan cong phien chat xoay vong (Round-Robin) an toan luong theo tung phong ban.
-/// Chi xoay vong trong nhom 7 nhan vien co dinh (1 PM, 1 BA, 3 Dev, 2 QA); uu tien nguoi dang Online.
+/// Dich vu phan cong phien chat theo chien luoc Least-Loaded + Round-Robin an toan luong theo tung phong ban.
+/// Chi chon nhan vien dang Online va chua dat gioi han phien dong thoi (mac dinh 5 khach/nhan vien).
+/// Neu tat ca deu ban hoac Offline, tra ve null de phien duoc xep vao Hang doi FIFO.
 /// </summary>
 public class RoundRobinAssignerService
 {
+    public const int DefaultMaxConcurrentSessions = 5;
+
     public static readonly HashSet<string> OfficialAgentUsernames = new(StringComparer.OrdinalIgnoreCase)
     {
         "pm1", "ba1", "dev1", "dev2", "dev3", "qa1", "qa2"
@@ -20,9 +23,24 @@ public class RoundRobinAssignerService
     private readonly ConcurrentDictionary<string, long> _lastAssignedAgentByDept = new(StringComparer.OrdinalIgnoreCase);
     private readonly object _lock = new();
 
-    public RoundRobinAssignerService(ConnectionManager connectionManager)
+    public int MaxConcurrentSessionsPerAgent { get; }
+
+    public RoundRobinAssignerService(ConnectionManager connectionManager, IConfiguration config)
     {
         _connectionManager = connectionManager;
+        var envMax = Environment.GetEnvironmentVariable("MAX_CONCURRENT_SESSIONS_PER_AGENT");
+        if (int.TryParse(envMax, out var parsedEnv) && parsedEnv > 0)
+        {
+            MaxConcurrentSessionsPerAgent = parsedEnv;
+        }
+        else if (int.TryParse(config["LiveChat:MaxConcurrentSessionsPerAgent"], out var parsedCfg) && parsedCfg > 0)
+        {
+            MaxConcurrentSessionsPerAgent = parsedCfg;
+        }
+        else
+        {
+            MaxConcurrentSessionsPerAgent = DefaultMaxConcurrentSessions;
+        }
     }
 
     public async Task<User?> SelectNextAgentAsync(AppDbContext db, string department, long? excludeAgentId = null)
@@ -58,14 +76,46 @@ public class RoundRobinAssignerService
             return null;
         }
 
-        // Uu tien xoay vong trong cac nhan vien dang Online; neu ca phong ban Offline thi van xoay vong de luu thong bao cho ho
+        // Chi phan cong cho nhan vien dang Online; neu khong ai Online thi dua khach vao Hang doi FIFO
         var onlinePool = pool.Where(u => _connectionManager.IsUserOnline(u.Id)).ToList();
-        var activePool = onlinePool.Count > 0 ? onlinePool : pool;
+        if (onlinePool.Count == 0)
+        {
+            return null;
+        }
+
+        var onlineIds = onlinePool.Select(u => u.Id).ToList();
+
+        // Dem so phien ACTIVE hien tai cua tung nhan vien Online trong 1 truy van
+        var loadCounts = await db.ChatSessions
+            .AsNoTracking()
+            .Where(s => s.Status == SessionStatuses.Active && s.AgentId.HasValue && onlineIds.Contains(s.AgentId.Value))
+            .GroupBy(s => s.AgentId!.Value)
+            .Select(g => new { AgentId = g.Key, Count = g.Count() })
+            .ToDictionaryAsync(x => x.AgentId, x => x.Count);
+
+        var eligible = onlinePool
+            .Select(u => new { User = u, ActiveCount = loadCounts.TryGetValue(u.Id, out var c) ? c : 0 })
+            .Where(x => x.ActiveCount < MaxConcurrentSessionsPerAgent)
+            .ToList();
+
+        // Tat ca nhan vien Online deu da dat nguong toi da -> dua vao Hang doi FIFO
+        if (eligible.Count == 0)
+        {
+            return null;
+        }
+
+        // Uu tien nhan vien it khach nhat (Least-Loaded), hoa nhau thi xoay vong Round-Robin
+        var minLoad = eligible.Min(x => x.ActiveCount);
+        var leastLoadedPool = eligible
+            .Where(x => x.ActiveCount == minLoad)
+            .Select(x => x.User)
+            .OrderBy(u => u.Id)
+            .ToList();
 
         lock (_lock)
         {
             _lastAssignedAgentByDept.TryGetValue(dept, out var lastId);
-            var next = activePool.FirstOrDefault(u => u.Id > lastId) ?? activePool[0];
+            var next = leastLoadedPool.FirstOrDefault(u => u.Id > lastId) ?? leastLoadedPool[0];
             _lastAssignedAgentByDept[dept] = next.Id;
             return next;
         }

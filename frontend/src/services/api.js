@@ -101,6 +101,11 @@ export const authApi = {
       method: 'POST',
       body: JSON.stringify({ username, password, fullName, role, department })
     }),
+  customerEnter: (contact, displayName = '') =>
+    request('/api/auth/customer-enter', {
+      method: 'POST',
+      body: JSON.stringify({ contact, displayName })
+    }),
   me: () => request('/api/auth/me'),
   updateProfile: (fullName) =>
     request('/api/auth/profile', {

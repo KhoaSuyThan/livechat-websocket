@@ -24,7 +24,9 @@ public static class ChatDtoMapper
         user.IsOnline,
         BuildAvatarUrl(user.Id, user.AvatarUpdatedAt),
         user.CreatedAt,
-        user.Department
+        user.Department,
+        user.Phone,
+        user.Email
     );
 
     public static AttachmentDto ToAttachmentDto(Attachment a) => new(
@@ -35,7 +37,8 @@ public static class ChatDtoMapper
         a.IsImage,
         $"/api/attachments/{a.Id}",
         a.IsAudio,
-        a.DurationSeconds
+        a.DurationSeconds,
+        a.IsVideo
     );
 
     public static ReplyPreviewDto? ToReplyPreviewDto(Message? reply)
@@ -50,6 +53,7 @@ public static class ChatDtoMapper
                 MessageTypes.Image => string.IsNullOrWhiteSpace(reply.Content) ? "[Hình ảnh]" : $"[Hình ảnh] {reply.Content}",
                 MessageTypes.File => string.IsNullOrWhiteSpace(reply.Content) ? "[Tệp đính kèm]" : $"[Tệp] {reply.Content}",
                 MessageTypes.Voice => "[Tin nhắn thoại]",
+                MessageTypes.Video => string.IsNullOrWhiteSpace(reply.Content) ? "[Video]" : $"[Video] {reply.Content}",
                 _ => reply.Content
             };
 
@@ -66,6 +70,7 @@ public static class ChatDtoMapper
             MessageTypes.Image => string.IsNullOrWhiteSpace(m.Content) ? "[Hình ảnh]" : $"[Hình ảnh] {m.Content}",
             MessageTypes.File => string.IsNullOrWhiteSpace(m.Content) ? "[Tệp đính kèm]" : $"[Tệp] {m.Content}",
             MessageTypes.Voice => "[Tin nhắn thoại]",
+            MessageTypes.Video => string.IsNullOrWhiteSpace(m.Content) ? "[Video]" : $"[Video] {m.Content}",
             _ => m.Content
         };
     }

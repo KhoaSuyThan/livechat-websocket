@@ -11,7 +11,9 @@ namespace LiveChat.Api.Controllers;
 [ApiController]
 public class AttachmentsController : ControllerBase
 {
-    private const long MaxFileSizeBytes = 5 * 1024 * 1024; // 5 MB
+    private const long MaxRegularFileSizeBytes = 10 * 1024 * 1024; // 10 MB cho anh va tep thuong
+    private const long MaxVideoSizeBytes = 25 * 1024 * 1024;       // 25 MB cho video tu dien thoai (MP4/MOV/WebM)
+    private const long MaxMultipartRequestBytes = 26 * 1024 * 1024; // Cong du phan overhead multipart form
 
     private static readonly HashSet<string> AllowedImageTypes = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -33,14 +35,24 @@ public class AttachmentsController : ControllerBase
         "audio/x-m4a",
         "audio/mpeg",
         "audio/wav",
-        "audio/x-wav",
-        "video/webm"
+        "audio/x-wav"
+    };
+
+    private static readonly HashSet<string> AllowedVideoTypes = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "video/mp4",
+        "video/quicktime",
+        "video/webm",
+        "video/x-m4v",
+        "video/3gpp",
+        "video/mpeg"
     };
 
     private static readonly HashSet<string> AllowedExtensions = new(StringComparer.OrdinalIgnoreCase)
     {
         ".png", ".jpg", ".jpeg", ".jfif", ".gif", ".webp", ".bmp", ".avif",
         ".webm", ".ogg", ".m4a", ".mp3", ".wav",
+        ".mp4", ".mov", ".m4v", ".3gp",
         ".pdf", ".txt", ".zip", ".csv",
         ".doc", ".docx", ".xls", ".xlsx"
     };
@@ -56,7 +68,8 @@ public class AttachmentsController : ControllerBase
 
     [Authorize]
     [HttpPost("/api/sessions/{sessionId:long}/attachments")]
-    [RequestSizeLimit(MaxFileSizeBytes)]
+    [RequestSizeLimit(MaxMultipartRequestBytes)]
+    [RequestFormLimits(MultipartBodyLengthLimit = MaxMultipartRequestBytes)]
     public async Task<ActionResult<AttachmentDto>> Upload(
         long sessionId,
         IFormFile? file,
@@ -65,11 +78,6 @@ public class AttachmentsController : ControllerBase
         if (file == null || file.Length == 0)
         {
             return BadRequest(new { message = "Vui lòng chọn tệp hợp lệ." });
-        }
-
-        if (file.Length > MaxFileSizeBytes)
-        {
-            return BadRequest(new { message = "Dung lượng tệp vượt quá giới hạn 5 MB." });
         }
 
         var userId = long.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
@@ -100,14 +108,31 @@ public class AttachmentsController : ControllerBase
         var isImage = AllowedImageTypes.Contains(baseMime) ||
                       ext is ".png" or ".jpg" or ".jpeg" or ".jfif" or ".gif" or ".webp" or ".bmp" or ".avif";
 
+        // Phan biet ro ghi am (.webm co durationSeconds hoac MIME audio/*) voi video (.mp4/.mov/.webm)
         var isAudio = !isImage &&
-                      (AllowedAudioTypes.Contains(baseMime) ||
-                       ext is ".webm" or ".ogg" or ".m4a" or ".mp3" or ".wav");
+                      (durationSeconds.HasValue ||
+                       AllowedAudioTypes.Contains(baseMime) ||
+                       ext is ".ogg" or ".m4a" or ".mp3" or ".wav");
+
+        var isVideo = !isImage && !isAudio &&
+                      (AllowedVideoTypes.Contains(baseMime) ||
+                       ext is ".mp4" or ".mov" or ".m4v" or ".3gp" or ".webm");
+
+        if (isVideo && file.Length > MaxVideoSizeBytes)
+        {
+            return BadRequest(new { message = "Dung lượng video vượt quá giới hạn 25 MB." });
+        }
+        if (!isVideo && file.Length > MaxRegularFileSizeBytes)
+        {
+            return BadRequest(new { message = "Dung lượng ảnh/tệp vượt quá giới hạn 10 MB." });
+        }
 
         var contentType = isImage
             ? NormalizeImageContentType(ext, baseMime)
             : isAudio
             ? NormalizeAudioContentType(ext, baseMime)
+            : isVideo
+            ? NormalizeVideoContentType(ext, baseMime)
             : (string.IsNullOrWhiteSpace(baseMime) ? "application/octet-stream" : baseMime);
 
         await using var ms = new MemoryStream();
@@ -122,6 +147,7 @@ public class AttachmentsController : ControllerBase
             FileSize = file.Length,
             IsImage = isImage,
             IsAudio = isAudio,
+            IsVideo = isVideo,
             DurationSeconds = isAudio && durationSeconds is > 0 and <= 600 ? durationSeconds : null,
             Data = ms.ToArray(),
             CreatedAt = DateTime.UtcNow
@@ -176,9 +202,9 @@ public class AttachmentsController : ControllerBase
             return File(attachment.Data, attachment.ContentType, attachment.FileName);
         }
 
-        if (attachment.IsAudio)
+        if (attachment.IsAudio || attachment.IsVideo)
         {
-            // Bat Range processing de trinh duyet tua duoc thanh phat Voice
+            // Bat Range processing de iOS Safari va Android Chrome phat/tua duoc Video MP4/MOV va Voice
             return File(attachment.Data, attachment.ContentType, enableRangeProcessing: true);
         }
 
@@ -224,5 +250,14 @@ public class AttachmentsController : ControllerBase
         ".mp3" => "audio/mpeg",
         ".wav" => "audio/wav",
         _ => string.IsNullOrWhiteSpace(rawType) ? "audio/webm" : rawType
+    };
+
+    private static string NormalizeVideoContentType(string ext, string rawType) => ext.ToLowerInvariant() switch
+    {
+        ".mp4" or ".m4v" => "video/mp4",
+        ".mov" => "video/quicktime",
+        ".webm" => "video/webm",
+        ".3gp" => "video/3gpp",
+        _ => string.IsNullOrWhiteSpace(rawType) ? "video/mp4" : rawType
     };
 }

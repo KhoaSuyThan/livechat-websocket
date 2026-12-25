@@ -77,6 +77,7 @@ public static class MessageTypes
     public const string Image = "IMAGE";
     public const string File = "FILE";
     public const string Voice = "VOICE";
+    public const string Video = "VIDEO";
 }
 
 public static class MessageStatuses

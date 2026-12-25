@@ -23,17 +23,20 @@ public class SessionsController : ControllerBase
     private readonly ConnectionManager _connectionManager;
     private readonly AutoReplyBotService _botService;
     private readonly RoundRobinAssignerService _assigner;
+    private readonly SessionQueueService _queueService;
 
     public SessionsController(
         AppDbContext db,
         ConnectionManager connectionManager,
         AutoReplyBotService botService,
-        RoundRobinAssignerService assigner)
+        RoundRobinAssignerService assigner,
+        SessionQueueService queueService)
     {
         _db = db;
         _connectionManager = connectionManager;
         _botService = botService;
         _assigner = assigner;
+        _queueService = queueService;
     }
 
     private (long UserId, string Role, string FullName) GetCurrentUser()
@@ -56,8 +59,19 @@ public class SessionsController : ControllerBase
 
         if (role == UserRoles.Agent)
         {
-            // Moi nhan vien chi thay cac phien duoc phan cong (Round-Robin) cho minh
-            query = query.Where(s => s.AgentId == userId);
+            var agentDept = await _db.Users
+                .AsNoTracking()
+                .Where(u => u.Id == userId)
+                .Select(u => u.Department)
+                .FirstOrDefaultAsync();
+
+            // Nhan vien thay cac phien cua minh + hang doi FIFO (WAITING) cung phong ban
+            query = query.Where(s =>
+                s.AgentId == userId ||
+                (s.Status == SessionStatuses.Waiting &&
+                 s.AgentId == null &&
+                 agentDept != null &&
+                 s.Department == agentDept));
         }
         else
         {
@@ -72,16 +86,20 @@ public class SessionsController : ControllerBase
         var latestMessages = await _db.ChatSessions
             .Where(s => sessionIds.Contains(s.Id))
             .Select(s => _db.Messages
-                .Where(m => m.SessionId == s.Id)
+                .Where(m => m.SessionId == s.Id
+                            && !_db.MessageHiddenFors.Any(h => h.MessageId == m.Id && h.UserId == userId))
                 .OrderByDescending(m => m.Id)
                 .FirstOrDefault())
             .Where(m => m != null)
             .ToDictionaryAsync(m => m!.SessionId, m => m!);
 
+        var queuePositions = await _queueService.ComputeQueuePositionsAsync(_db);
+
         var result = sessions.Select(s =>
         {
             latestMessages.TryGetValue(s.Id, out var lastMsg);
-            return MapToSessionDto(s, lastMsg);
+            queuePositions.TryGetValue(s.Id, out var pos);
+            return MapToSessionDto(s, lastMsg, pos > 0 ? pos : null);
         }).ToList();
 
         return Ok(result);
@@ -109,7 +127,7 @@ public class SessionsController : ControllerBase
             CreatedAt = DateTime.UtcNow
         };
 
-        // Neu khach chon phong ban ngay khi tao phien -> phan cong Round-Robin luon
+        // Neu khach chon phong ban ngay -> tim nhan vien Online it khach nhat (< 5); neu day tai thi xep Hang doi FIFO
         User? assignedAgent = null;
         if (department != null)
         {
@@ -119,10 +137,25 @@ public class SessionsController : ControllerBase
                 session.AgentId = assignedAgent.Id;
                 session.Status = SessionStatuses.Active;
             }
+            else
+            {
+                session.QueuedAt = DateTime.UtcNow;
+                session.Status = SessionStatuses.Waiting;
+            }
         }
 
         _db.ChatSessions.Add(session);
         await _db.SaveChangesAsync();
+
+        int? queuePosition = null;
+        if (department != null && assignedAgent == null)
+        {
+            var positions = await _queueService.ComputeQueuePositionsAsync(_db, department);
+            if (positions.TryGetValue(session.Id, out var pos))
+            {
+                queuePosition = pos;
+            }
+        }
 
         Message? lastCreatedMsg = null;
         var botUser = await _db.Users.FirstOrDefaultAsync(u => u.Username == AutoReplyBotService.BotUsername);
@@ -131,7 +164,9 @@ public class SessionsController : ControllerBase
         {
             var welcomeContent = assignedAgent != null && department != null
                 ? _botService.GetAssignedConfirmationMessage(assignedAgent.FullName, department, projectName)
-                : _botService.GetWelcomeMessage(fullName, department, projectName);
+                : (department != null && queuePosition.HasValue
+                    ? _botService.GetQueuedConfirmationMessage(department, queuePosition.Value, projectName)
+                    : _botService.GetWelcomeMessage(fullName, department, projectName));
 
             var botWelcome = new Message
             {
@@ -154,6 +189,21 @@ public class SessionsController : ControllerBase
                 SessionId = session.Id,
                 SenderId = userId,
                 Content = $"Hệ thống đã phân công {assignedAgent.FullName} ({SupportDepartments.GetDisplayName(department)}){projectSuffix}. Chatbot vẫn hỗ trợ cho tới khi nhân viên nhắn tin đầu tiên.",
+                MsgType = MessageTypes.System,
+                Status = MessageStatuses.Sent,
+                CreatedAt = DateTime.UtcNow.AddMilliseconds(20)
+            };
+            _db.Messages.Add(sysMsg);
+            lastCreatedMsg = sysMsg;
+        }
+        else if (department != null && queuePosition.HasValue)
+        {
+            var projectSuffix = !string.IsNullOrWhiteSpace(projectName) ? $" · Dự án: {projectName}" : string.Empty;
+            var sysMsg = new Message
+            {
+                SessionId = session.Id,
+                SenderId = userId,
+                Content = $"Đã đưa vào hàng đợi phòng {SupportDepartments.GetDisplayName(department)}{projectSuffix} — vị trí #{queuePosition.Value}.",
                 MsgType = MessageTypes.System,
                 Status = MessageStatuses.Sent,
                 CreatedAt = DateTime.UtcNow.AddMilliseconds(20)
@@ -212,11 +262,25 @@ public class SessionsController : ControllerBase
         {
             await _db.Entry(session).Reference(s => s.Agent).LoadAsync();
         }
-        var dto = MapToSessionDto(session, lastCreatedMsg);
+        var dto = MapToSessionDto(session, lastCreatedMsg, queuePosition);
 
         if (assignedAgent != null && department != null)
         {
             await NotifyAssignedAgentAsync(session, dto, assignedAgent, fullName, NotificationTypes.SessionAssigned, null);
+        }
+        else if (department != null)
+        {
+            var createdPacket = new ChatPacket
+            {
+                Type = PacketTypes.SessionCreated,
+                SessionId = session.Id,
+                SenderId = userId,
+                SenderName = fullName,
+                Timestamp = DateTime.UtcNow,
+                Payload = JsonSerializer.SerializeToElement(dto, JsonOptions)
+            };
+            await _queueService.SendToDepartmentAgentsAsync(_db, department, createdPacket);
+            await _queueService.BroadcastQueuePositionsAsync(_db, department);
         }
 
         return Ok(dto);
@@ -269,18 +333,92 @@ public class SessionsController : ControllerBase
         }
 
         var assignedAgent = await _assigner.SelectNextAgentAsync(_db, targetDept, excludeAgentId: session.AgentId);
+        var botUser = await _db.Users.FirstOrDefaultAsync(u => u.Username == AutoReplyBotService.BotUsername);
+        var projectSuffix = !string.IsNullOrWhiteSpace(session.ProjectName) ? $" · Dự án: {session.ProjectName}" : string.Empty;
+
+        // Neu tat ca nhan vien phong ban deu ban (5/5) hoac Offline -> dua vao Hang doi FIFO
         if (assignedAgent == null)
         {
-            return BadRequest(new { message = "Hiện chưa có nhân viên khả dụng trong phòng ban này." });
+            session.Department = targetDept;
+            session.AgentId = null;
+            session.Agent = null;
+            session.Status = SessionStatuses.Waiting;
+            session.QueuedAt = DateTime.UtcNow;
+            session.BotActive = true;
+            await _db.SaveChangesAsync();
+
+            var positions = await _queueService.ComputeQueuePositionsAsync(_db, targetDept);
+            var qPos = positions.TryGetValue(session.Id, out var p) ? p : 1;
+
+            var qSysMsg = new Message
+            {
+                SessionId = session.Id,
+                SenderId = userId,
+                Content = $"Đã đưa vào hàng đợi phòng {SupportDepartments.GetDisplayName(targetDept)}{projectSuffix} — vị trí #{qPos}.",
+                MsgType = MessageTypes.System,
+                Status = MessageStatuses.Sent,
+                CreatedAt = DateTime.UtcNow
+            };
+            _db.Messages.Add(qSysMsg);
+            Message qLastMsg = qSysMsg;
+
+            Message? qBotMsg = null;
+            if (botUser != null)
+            {
+                qBotMsg = new Message
+                {
+                    SessionId = session.Id,
+                    SenderId = botUser.Id,
+                    Content = _botService.GetQueuedConfirmationMessage(targetDept, qPos, session.ProjectName),
+                    MsgType = MessageTypes.Text,
+                    Status = MessageStatuses.Delivered,
+                    CreatedAt = DateTime.UtcNow.AddMilliseconds(40)
+                };
+                _db.Messages.Add(qBotMsg);
+                qLastMsg = qBotMsg;
+            }
+
+            await _db.SaveChangesAsync();
+
+            var qDto = MapToSessionDto(session, qLastMsg, qPos);
+            var qSysDto = MapToMessageDto(qSysMsg, fullName, role);
+            var qBotDto = qBotMsg != null && botUser != null
+                ? ChatDtoMapper.ToMessageDto(qBotMsg, null, botUser.FullName, "BOT")
+                : null;
+
+            await _connectionManager.SendToUserAsync(session.CustomerId, new ChatPacket
+            {
+                Type = PacketTypes.SessionUpdated,
+                SessionId = session.Id,
+                SenderId = userId,
+                SenderName = fullName,
+                ServerMsgId = qLastMsg.Id,
+                Timestamp = DateTime.UtcNow,
+                Payload = JsonSerializer.SerializeToElement(
+                    new { session = qDto, systemMessage = qSysDto, botMessage = qBotDto }, JsonOptions)
+            });
+
+            await _queueService.SendToDepartmentAgentsAsync(_db, targetDept, new ChatPacket
+            {
+                Type = PacketTypes.SessionCreated,
+                SessionId = session.Id,
+                SenderId = userId,
+                SenderName = fullName,
+                Timestamp = DateTime.UtcNow,
+                Payload = JsonSerializer.SerializeToElement(qDto, JsonOptions)
+            });
+
+            await _queueService.BroadcastQueuePositionsAsync(_db, targetDept);
+            return Ok(qDto);
         }
 
         session.Department = targetDept;
         session.AgentId = assignedAgent.Id;
         session.Agent = assignedAgent;
         session.Status = SessionStatuses.Active;
+        session.QueuedAt = null;
         session.BotActive = true;
 
-        var projectSuffix = !string.IsNullOrWhiteSpace(session.ProjectName) ? $" · Dự án: {session.ProjectName}" : string.Empty;
         var sysMsg = new Message
         {
             SessionId = session.Id,
@@ -294,7 +432,6 @@ public class SessionsController : ControllerBase
         Message lastCreatedMsg = sysMsg;
 
         Message? botMsg = null;
-        var botUser = await _db.Users.FirstOrDefaultAsync(u => u.Username == AutoReplyBotService.BotUsername);
         if (botUser != null)
         {
             botMsg = new Message
@@ -398,12 +535,36 @@ public class SessionsController : ControllerBase
             return Forbid();
         }
 
-        // Cap nhat atomic de tranh 2 nhan vien cung nhan 1 phien trong hang doi
+        var agentDept = await _db.Users
+            .AsNoTracking()
+            .Where(u => u.Id == userId)
+            .Select(u => u.Department)
+            .FirstOrDefaultAsync();
+
+        var targetCheck = await _db.ChatSessions
+            .AsNoTracking()
+            .Where(s => s.Id == id)
+            .Select(s => new { s.Department, s.Status, s.AgentId })
+            .FirstOrDefaultAsync();
+
+        if (targetCheck == null)
+        {
+            return NotFound(new { message = "Không tìm thấy phiên hỗ trợ." });
+        }
+
+        if (targetCheck.Department != null && agentDept != null &&
+            !string.Equals(targetCheck.Department, agentDept, StringComparison.OrdinalIgnoreCase))
+        {
+            return Forbid();
+        }
+
+        // Cap nhat atomic de tranh 2 nhan vien cung nhan 1 phien trong hang doi; tat Bot khi nhan vien chu dong tiep nhan
         var updatedRows = await _db.ChatSessions
             .Where(s => s.Id == id && s.Status == SessionStatuses.Waiting && s.AgentId == null)
             .ExecuteUpdateAsync(setters => setters
                 .SetProperty(s => s.AgentId, userId)
-                .SetProperty(s => s.Status, SessionStatuses.Active));
+                .SetProperty(s => s.Status, SessionStatuses.Active)
+                .SetProperty(s => s.BotActive, false));
 
         if (updatedRows == 0)
         {
@@ -442,7 +603,15 @@ public class SessionsController : ControllerBase
         };
 
         await _connectionManager.SendToUserAsync(session.CustomerId, acceptedPacket);
-        await _connectionManager.BroadcastToRoleAsync(UserRoles.Agent, acceptedPacket);
+        if (!string.IsNullOrWhiteSpace(session.Department))
+        {
+            await _queueService.SendToDepartmentAgentsAsync(_db, session.Department, acceptedPacket);
+            await _queueService.BroadcastQueuePositionsAsync(_db, session.Department);
+        }
+        else
+        {
+            await _connectionManager.BroadcastToRoleAsync(UserRoles.Agent, acceptedPacket);
+        }
 
         return Ok(dto);
     }
@@ -484,15 +653,68 @@ public class SessionsController : ControllerBase
 
         var previousAgentId = session.AgentId;
         var nextAgent = await _assigner.SelectNextAgentAsync(_db, targetDept, excludeAgentId: previousAgentId);
+
+        // Neu phong ban dich day tai hoac khong ai Online -> dua vao Hang doi FIFO cua phong ban dich
         if (nextAgent == null)
         {
-            return BadRequest(new { message = "Hiện chưa có nhân viên khả dụng trong phòng ban đích." });
+            session.Department = targetDept;
+            session.AgentId = null;
+            session.Agent = null;
+            session.Status = SessionStatuses.Waiting;
+            session.QueuedAt = DateTime.UtcNow;
+            session.BotActive = true;
+            await _db.SaveChangesAsync();
+
+            var positions = await _queueService.ComputeQueuePositionsAsync(_db, targetDept);
+            var qPos = positions.TryGetValue(session.Id, out var p) ? p : 1;
+
+            var qSysMsg = new Message
+            {
+                SessionId = session.Id,
+                SenderId = userId,
+                Content = $"Nhân viên {fullName} đã chuyển phiên hỗ trợ sang hàng đợi bộ phận {SupportDepartments.GetDisplayName(targetDept)} (vị trí #{qPos}).",
+                MsgType = MessageTypes.System,
+                Status = MessageStatuses.Sent,
+                CreatedAt = DateTime.UtcNow
+            };
+            _db.Messages.Add(qSysMsg);
+            await _db.SaveChangesAsync();
+
+            var qDto = MapToSessionDto(session, qSysMsg, qPos);
+            var qSysDto = MapToMessageDto(qSysMsg, fullName, role);
+
+            var qTransferPacket = new ChatPacket
+            {
+                Type = PacketTypes.SessionTransferred,
+                SessionId = session.Id,
+                SenderId = userId,
+                SenderName = fullName,
+                ServerMsgId = qSysMsg.Id,
+                Timestamp = DateTime.UtcNow,
+                Payload = JsonSerializer.SerializeToElement(new { session = qDto, systemMessage = qSysDto }, JsonOptions)
+            };
+
+            await _connectionManager.SendToUserAsync(session.CustomerId, qTransferPacket);
+            if (previousAgentId.HasValue)
+            {
+                await _connectionManager.SendToUserAsync(previousAgentId.Value, qTransferPacket);
+            }
+            await _queueService.SendToDepartmentAgentsAsync(_db, targetDept, qTransferPacket);
+            await _queueService.BroadcastQueuePositionsAsync(_db, targetDept);
+
+            if (previousAgentId.HasValue)
+            {
+                await _queueService.TryDispatchQueuedSessionsForAgentAsync(_db, previousAgentId.Value);
+            }
+
+            return Ok(qDto);
         }
 
         session.Department = targetDept;
         session.AgentId = nextAgent.Id;
         session.Agent = nextAgent;
         session.Status = SessionStatuses.Active;
+        session.QueuedAt = null;
         session.BotActive = true;
 
         var sysMsg = new Message
@@ -535,6 +757,12 @@ public class SessionsController : ControllerBase
             NotificationTypes.SessionTransferred,
             transferPacket);
 
+        // Nhan vien cu vua giai phong 1 slot -> tu dong day khach dau hang doi neu co
+        if (previousAgentId.HasValue && previousAgentId.Value != nextAgent.Id)
+        {
+            await _queueService.TryDispatchQueuedSessionsForAgentAsync(_db, previousAgentId.Value);
+        }
+
         return Ok(dto);
     }
 
@@ -561,6 +789,9 @@ public class SessionsController : ControllerBase
         {
             return Ok(MapToSessionDto(session, null));
         }
+
+        var wasWaiting = session.Status == SessionStatuses.Waiting;
+        var waitingDept = session.Department;
 
         session.Status = SessionStatuses.Closed;
         session.ClosedAt = DateTime.UtcNow;
@@ -595,6 +826,13 @@ public class SessionsController : ControllerBase
         if (session.AgentId.HasValue)
         {
             await _connectionManager.SendToUserAsync(session.AgentId.Value, closedPacket);
+            // Tu dong day khach dau hang doi FIFO cho nhan vien vua dong phien
+            await _queueService.TryDispatchQueuedSessionsForAgentAsync(_db, session.AgentId.Value);
+        }
+        else if (wasWaiting && !string.IsNullOrWhiteSpace(waitingDept))
+        {
+            await _queueService.SendToDepartmentAgentsAsync(_db, waitingDept, closedPacket);
+            await _queueService.BroadcastQueuePositionsAsync(_db, waitingDept);
         }
         else
         {
@@ -686,7 +924,9 @@ public class SessionsController : ControllerBase
         }
 
         var baseQuery = _db.Messages
-            .Where(m => m.SessionId == id && m.Id > afterId)
+            .Where(m => m.SessionId == id
+                        && m.Id > afterId
+                        && !_db.MessageHiddenFors.Any(h => h.MessageId == m.Id && h.UserId == userId))
             .OrderBy(m => m.Id);
 
         var messages = await ChatDtoMapper.LoadMessageDtosAsync(_db, baseQuery);
@@ -769,7 +1009,7 @@ public class SessionsController : ControllerBase
         await _connectionManager.SendToUserAsync(assignedAgent.Id, notifPacket);
     }
 
-    private SessionDto MapToSessionDto(ChatSession s, Message? lastMsg) => new(
+    private SessionDto MapToSessionDto(ChatSession s, Message? lastMsg, int? queuePosition = null) => new(
         s.Id,
         s.CustomerId,
         s.Customer?.FullName ?? "Khách hàng",
@@ -788,7 +1028,9 @@ public class SessionsController : ControllerBase
         s.AgentId.HasValue ? ChatDtoMapper.BuildAvatarUrl(s.AgentId.Value, s.Agent?.AvatarUpdatedAt) : null,
         s.Department,
         s.ProjectName,
-        s.BotActive
+        s.BotActive,
+        queuePosition,
+        s.QueuedAt
     );
 
     private static MessageDto MapToMessageDto(Message m, string senderName, string senderRole) =>

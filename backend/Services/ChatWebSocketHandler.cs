@@ -35,6 +35,7 @@ public class ChatWebSocketHandler
     private readonly ConnectionManager _connectionManager;
     private readonly JwtService _jwtService;
     private readonly AutoReplyBotService _botService;
+    private readonly SessionQueueService _queueService;
     private readonly ILogger<ChatWebSocketHandler> _logger;
 
     public ChatWebSocketHandler(
@@ -42,12 +43,14 @@ public class ChatWebSocketHandler
         ConnectionManager connectionManager,
         JwtService jwtService,
         AutoReplyBotService botService,
+        SessionQueueService queueService,
         ILogger<ChatWebSocketHandler> logger)
     {
         _scopeFactory = scopeFactory;
         _connectionManager = connectionManager;
         _jwtService = jwtService;
         _botService = botService;
+        _queueService = queueService;
         _logger = logger;
     }
 
@@ -294,7 +297,7 @@ public class ChatWebSocketHandler
             typeProp.ValueKind == JsonValueKind.String)
         {
             var rawType = typeProp.GetString()?.Trim().ToUpperInvariant();
-            if (rawType is MessageTypes.Text or MessageTypes.Image or MessageTypes.File or MessageTypes.Voice)
+            if (rawType is MessageTypes.Text or MessageTypes.Image or MessageTypes.File or MessageTypes.Voice or MessageTypes.Video)
             {
                 msgType = rawType;
             }
@@ -330,7 +333,7 @@ public class ChatWebSocketHandler
 
         Attachment? attachment = null;
 
-        if (msgType is MessageTypes.Image or MessageTypes.File or MessageTypes.Voice)
+        if (msgType is MessageTypes.Image or MessageTypes.File or MessageTypes.Voice or MessageTypes.Video)
         {
             if (!attachmentId.HasValue)
             {
@@ -350,6 +353,7 @@ public class ChatWebSocketHandler
             }
 
             if (attachment.IsImage) msgType = MessageTypes.Image;
+            else if (attachment.IsVideo) msgType = MessageTypes.Video;
             else if (attachment.IsAudio) msgType = MessageTypes.Voice;
             else msgType = MessageTypes.File;
 
@@ -695,7 +699,9 @@ public class ChatWebSocketHandler
     }
 
     /// <summary>
-    /// Thu hoi tin nhan cua chinh nguoi gui trong phien chua dong va dong bo real-time 2 phia
+    /// Thu hoi tin nhan theo 2 che do giong Messenger:
+    /// - SELF: chi an o phia nguoi goi (luu message_hidden_for), doi phuong van thay binh thuong
+    /// - EVERYONE: thu hoi ca 2 ben, xoa noi dung/tep va de lai thong bao "Tin nhan da duoc thu hoi"
     /// </summary>
     private async Task HandleMsgRecallAsync(WebSocketConnection conn, ChatPacket packet)
     {
@@ -703,22 +709,86 @@ public class ChatWebSocketHandler
         var messageId = TryGetInt64Prop(packet.Payload.Value, "messageId");
         if (!messageId.HasValue) return;
 
-        using var scope = _scopeFactory.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var scope = "EVERYONE";
+        if (packet.Payload.Value.TryGetProperty("scope", out var scopeProp) &&
+            scopeProp.ValueKind == JsonValueKind.String)
+        {
+            var rawScope = scopeProp.GetString()?.Trim().ToUpperInvariant();
+            if (rawScope == "SELF" || rawScope == "EVERYONE")
+            {
+                scope = rawScope;
+            }
+        }
+
+        using var scopeFactory = _scopeFactory.CreateScope();
+        var db = scopeFactory.ServiceProvider.GetRequiredService<AppDbContext>();
 
         var session = await db.ChatSessions.AsNoTracking().FirstOrDefaultAsync(s => s.Id == packet.SessionId.Value);
-        if (session == null || session.Status == SessionStatuses.Closed)
+        if (session == null)
         {
-            await SendErrorAsync(conn, "Không thể thu hồi tin nhắn ở phiên đã đóng.");
+            await SendErrorAsync(conn, "Không tìm thấy phiên hỗ trợ.");
+            return;
+        }
+
+        if (session.CustomerId != conn.UserId && session.AgentId != conn.UserId)
+        {
+            await SendErrorAsync(conn, "Bạn không phải thành viên của phiên chat này.");
             return;
         }
 
         var message = await db.Messages.FirstOrDefaultAsync(m =>
             m.Id == messageId.Value && m.SessionId == session.Id);
 
-        if (message == null || message.SenderId != conn.UserId || message.MsgType == MessageTypes.System)
+        if (message == null || message.MsgType == MessageTypes.System)
         {
-            await SendErrorAsync(conn, "Bạn không có quyền thu hồi tin nhắn này.");
+            await SendErrorAsync(conn, "Không thể thu hồi tin nhắn này.");
+            return;
+        }
+
+        // Che do 1: Thu hoi / go rieng o phia minh (cho phep ca tin doi phuong va tin da thu hoi)
+        if (scope == "SELF")
+        {
+            var alreadyHidden = await db.MessageHiddenFors.AnyAsync(h =>
+                h.MessageId == message.Id && h.UserId == conn.UserId);
+
+            if (!alreadyHidden)
+            {
+                db.MessageHiddenFors.Add(new MessageHiddenFor
+                {
+                    MessageId = message.Id,
+                    UserId = conn.UserId,
+                    HiddenAt = DateTime.UtcNow
+                });
+                await db.SaveChangesAsync();
+            }
+
+            // Chi gui ve chinh nguoi thuc hien (dong bo nhieu tab/thiet bi cua minh)
+            await _connectionManager.SendToUserAsync(conn.UserId, new ChatPacket
+            {
+                Type = PacketTypes.MsgRecall,
+                SessionId = session.Id,
+                SenderId = conn.UserId,
+                Timestamp = DateTime.UtcNow,
+                Payload = JsonSerializer.SerializeToElement(new
+                {
+                    sessionId = session.Id,
+                    messageId = message.Id,
+                    scope = "SELF"
+                }, JsonOptions)
+            });
+            return;
+        }
+
+        // Che do 2: Thu hoi voi ca 2 ben (chi chu tin nhan va phien chua dong)
+        if (session.Status == SessionStatuses.Closed)
+        {
+            await SendErrorAsync(conn, "Không thể thu hồi tin nhắn với mọi người ở phiên đã đóng.");
+            return;
+        }
+
+        if (message.SenderId != conn.UserId)
+        {
+            await SendErrorAsync(conn, "Bạn chỉ có thể thu hồi tin nhắn của chính mình với mọi người.");
             return;
         }
 
@@ -740,7 +810,8 @@ public class ChatWebSocketHandler
             {
                 sessionId = session.Id,
                 messageId = message.Id,
-                isRecalled = true
+                isRecalled = true,
+                scope = "EVERYONE"
             }, JsonOptions)
         });
     }
@@ -962,7 +1033,18 @@ public class ChatWebSocketHandler
 
         if (conn.Role == UserRoles.Agent)
         {
-            userSessionsQuery = userSessionsQuery.Where(s => s.AgentId == conn.UserId);
+            var agentDept = await db.Users
+                .AsNoTracking()
+                .Where(u => u.Id == conn.UserId)
+                .Select(u => u.Department)
+                .FirstOrDefaultAsync();
+
+            userSessionsQuery = userSessionsQuery.Where(s =>
+                s.AgentId == conn.UserId ||
+                (s.Status == SessionStatuses.Waiting &&
+                 s.AgentId == null &&
+                 agentDept != null &&
+                 s.Department == agentDept));
         }
         else
         {
@@ -1014,18 +1096,24 @@ public class ChatWebSocketHandler
         }
 
         var missedQuery = db.Messages
-            .Where(m => activeSessionIds.Contains(m.SessionId) && m.Id > lastServerMsgId)
+            .Where(m => activeSessionIds.Contains(m.SessionId)
+                        && m.Id > lastServerMsgId
+                        && !db.MessageHiddenFors.Any(h => h.MessageId == m.Id && h.UserId == conn.UserId))
             .OrderBy(m => m.Id);
 
         var missedMessages = await ChatDtoMapper.LoadMessageDtosAsync(db, missedQuery);
 
+        var queuePositions = await _queueService.ComputeQueuePositionsAsync(db);
         var sessionDtos = new List<SessionDto>();
         foreach (var s in sessions)
         {
             var lastMsg = await db.Messages
-                .Where(m => m.SessionId == s.Id)
+                .Where(m => m.SessionId == s.Id
+                            && !db.MessageHiddenFors.Any(h => h.MessageId == m.Id && h.UserId == conn.UserId))
                 .OrderByDescending(m => m.Id)
                 .FirstOrDefaultAsync();
+
+            queuePositions.TryGetValue(s.Id, out var qPos);
 
             sessionDtos.Add(new SessionDto(
                 s.Id,
@@ -1046,7 +1134,9 @@ public class ChatWebSocketHandler
                 s.AgentId.HasValue ? ChatDtoMapper.BuildAvatarUrl(s.AgentId.Value, s.Agent?.AvatarUpdatedAt) : null,
                 s.Department,
                 s.ProjectName,
-                s.BotActive
+                s.BotActive,
+                qPos > 0 ? qPos : null,
+                s.QueuedAt
             ));
         }
 
@@ -1122,6 +1212,11 @@ public class ChatWebSocketHandler
                     isOnline
                 }, JsonOptions)
             });
+        }
+        else if (user.Role == UserRoles.Agent && isOnline)
+        {
+            // Nhan vien vua Online -> tu dong day khach dau hang doi FIFO neu con slot (< 5)
+            await _queueService.TryDispatchQueuedSessionsForAgentAsync(db, userId);
         }
     }
 

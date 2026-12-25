@@ -15,7 +15,9 @@ import {
   PinOff,
   Copy,
   ChevronDown,
-  ChevronUp
+  ChevronUp,
+  Trash2,
+  X
 } from 'lucide-react';
 import { attachmentsApi } from '../services/api';
 import { useToast } from '../context/ToastContext';
@@ -131,6 +133,8 @@ export default function ChatMessageList({
 
   const [showScrollBottom, setShowScrollBottom] = useState(false);
   const [openReactionForId, setOpenReactionForId] = useState(null);
+  const [activeActionMsgId, setActiveActionMsgId] = useState(null);
+  const [recallModalMsg, setRecallModalMsg] = useState(null);
   const [flashMsgId, setFlashMsgId] = useState(null);
   const [copiedMsgId, setCopiedMsgId] = useState(null);
   const [showAllPins, setShowAllPins] = useState(false);
@@ -211,7 +215,7 @@ export default function ChatMessageList({
     };
   }, [currentUserId]);
 
-  const renderDeliveryStatus = (msg) => {
+  const renderDeliveryStatus = (msg, onLightBg = false) => {
     if (msg.status === 'PENDING' || !msg.id) {
       return (
         <span className="inline-flex items-center gap-0.5 font-medium">
@@ -221,7 +225,12 @@ export default function ChatMessageList({
     }
     if (msg.status === 'READ') {
       return (
-        <span className="inline-flex items-center gap-0.5 text-cyan-200 font-semibold" title={`#${msg.id} - Đã xem`}>
+        <span
+          className={`inline-flex items-center gap-0.5 font-semibold ${
+            onLightBg ? 'text-indigo-600' : 'text-cyan-200'
+          }`}
+          title={`#${msg.id} - Đã xem`}
+        >
           <CheckCheck className="w-3.5 h-3.5" /> Đã xem
         </span>
       );
@@ -276,6 +285,8 @@ export default function ChatMessageList({
                 <span>
                   {latestPin.msgType === 'IMAGE'
                     ? '[Hình ảnh]'
+                    : latestPin.msgType === 'VIDEO'
+                    ? '[Video]'
                     : latestPin.msgType === 'VOICE'
                     ? '[Tin nhắn thoại]'
                     : latestPin.msgType === 'FILE'
@@ -346,8 +357,11 @@ export default function ChatMessageList({
       <div
         ref={containerRef}
         onScroll={handleScroll}
-        onClick={() => openReactionForId && setOpenReactionForId(null)}
-        className="flex-1 overflow-y-auto p-4 space-y-3"
+        onClick={() => {
+          if (openReactionForId) setOpenReactionForId(null);
+          if (activeActionMsgId) setActiveActionMsgId(null);
+        }}
+        className="flex-1 overflow-y-auto p-3 sm:p-4 space-y-3"
       >
         {messages.map((msg) => {
           const key = msg.id ? `srv-${msg.id}` : `loc-${msg.clientMsgId || msg.localKey}`;
@@ -384,6 +398,9 @@ export default function ChatMessageList({
           const isPureImage = Boolean(isImage && !msg.replyTo && !hasImageCaption);
           const isFile = !msg.isRecalled && msg.msgType === 'FILE' && msg.attachment;
           const isVoice = !msg.isRecalled && msg.msgType === 'VOICE' && msg.attachment;
+          const isVideo = !msg.isRecalled && msg.msgType === 'VIDEO' && msg.attachment;
+          const hasVideoCaption = Boolean(isVideo && msg.content && msg.content !== msg.attachment.fileName);
+          const isPureVideo = Boolean(isVideo && !msg.replyTo && !hasVideoCaption);
           const editable = canEditMessage(msg, currentUserId, sessionClosed);
           const canAct = Boolean(msg.id) && !msg.isRecalled && !sessionClosed;
           const groupedReacts = groupReactions(msg.reactions || []);
@@ -431,8 +448,24 @@ export default function ChatMessageList({
                   )}
                   <div className="relative flex flex-col">
                     {msg.isRecalled ? (
-                      <div className="rounded-2xl px-3.5 py-2 text-xs italic text-slate-400 border border-dashed border-slate-300 bg-white/80">
-                        Tin nhắn đã được thu hồi
+                      <div className="flex items-center gap-1.5">
+                        <div className="rounded-2xl px-3.5 py-2 text-xs italic text-slate-400 border border-dashed border-slate-300 bg-white/80">
+                          Tin nhắn đã được thu hồi
+                        </div>
+                        {msg.id && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setRecallModalMsg(msg);
+                            }}
+                            className="p-1.5 rounded-full text-slate-400 hover:text-rose-600 hover:bg-rose-50 opacity-70 sm:opacity-0 sm:group-hover:opacity-100 transition"
+                            title="Gỡ ở phía bạn"
+                            aria-label="Gỡ tin nhắn đã thu hồi ở phía bạn"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
                       </div>
                     ) : isPureImage ? (
                       <div
@@ -451,11 +484,47 @@ export default function ChatMessageList({
                           {isMine && renderDeliveryStatus(msg)}
                         </div>
                       </div>
+                    ) : isPureVideo ? (
+                      <div className={`flex flex-col ${isMine ? 'items-end' : 'items-start'}`}>
+                        <div
+                          onDoubleClick={(e) => handleBubbleDoubleClick(e, msg, canAct)}
+                          className="relative inline-block rounded-2xl overflow-hidden shadow-sm bg-black leading-none"
+                        >
+                          <video
+                            controls
+                            playsInline
+                            preload="metadata"
+                            src={`${attachmentsApi.getAuthorizedUrl(msg.attachment.url, false)}#t=0.001`}
+                            className="block w-auto h-auto max-h-80 max-w-[240px] sm:max-w-[280px] rounded-2xl bg-black"
+                          />
+                          <a
+                            href={attachmentsApi.getAuthorizedUrl(msg.attachment.url, true)}
+                            download={msg.attachment.fileName}
+                            onClick={(e) => e.stopPropagation()}
+                            className="absolute top-2 right-2 p-1.5 rounded-full bg-black/45 hover:bg-black/70 text-white backdrop-blur-[2px] transition"
+                            title={`Tải ${msg.attachment.fileName}`}
+                            aria-label="Tải video"
+                          >
+                            <Download className="w-3.5 h-3.5" />
+                          </a>
+                        </div>
+                        <div className="mt-1 px-1 flex items-center gap-1.5 text-[10px] text-slate-500">
+                          {msg.editedAt && <span className="italic">(đã chỉnh sửa)</span>}
+                          <span>{timeText}</span>
+                          {isMine && renderDeliveryStatus(msg, true)}
+                        </div>
+                      </div>
                     ) : (
                       <div
+                        onClick={(e) => {
+                          if (!canAct || !msg.id) return;
+                          if (e.target.closest('a, button, audio, video, input')) return;
+                          e.stopPropagation();
+                          setActiveActionMsgId((cur) => (cur === msg.id ? null : msg.id));
+                        }}
                         onDoubleClick={(e) => handleBubbleDoubleClick(e, msg, canAct)}
                         className={`rounded-2xl text-sm shadow-sm break-words ${
-                          isImage ? 'overflow-hidden p-0' : 'px-3.5 py-2'
+                          isImage || isVideo ? 'overflow-hidden p-0' : 'px-3.5 py-2'
                         } ${
                           isMine
                             ? isPending
@@ -467,11 +536,11 @@ export default function ChatMessageList({
                         }`}
                       >
                         {msg.replyTo && (
-                          <div className={isImage ? 'px-3 pt-2.5 pb-1.5' : ''}>
+                          <div className={isImage || isVideo ? 'px-3 pt-2.5 pb-1.5' : ''}>
                             <button
                               type="button"
                               onClick={() => scrollToMessage(msg.replyTo.id)}
-                              className={`w-full text-left ${isImage ? '' : 'mb-1.5'} px-2.5 py-1.5 rounded-lg border-l-4 text-xs transition ${
+                              className={`w-full text-left ${isImage || isVideo ? '' : 'mb-1.5'} px-2.5 py-1.5 rounded-lg border-l-4 text-xs transition ${
                                 isMine
                                   ? 'bg-white/15 border-white/70 text-white/95 hover:bg-white/25'
                                   : 'bg-slate-100 border-indigo-500 text-slate-700 hover:bg-slate-200/70'
@@ -503,6 +572,35 @@ export default function ChatMessageList({
                           <VoiceMessagePlayer attachment={msg.attachment} isMine={isMine} />
                         )}
 
+                        {isVideo && (
+                          <div>
+                            <div className="relative bg-black leading-none">
+                              <video
+                                controls
+                                playsInline
+                                preload="metadata"
+                                src={`${attachmentsApi.getAuthorizedUrl(msg.attachment.url, false)}#t=0.001`}
+                                className="block w-auto h-auto max-h-80 max-w-[240px] sm:max-w-[280px] bg-black"
+                              />
+                              <a
+                                href={attachmentsApi.getAuthorizedUrl(msg.attachment.url, true)}
+                                download={msg.attachment.fileName}
+                                onClick={(e) => e.stopPropagation()}
+                                className="absolute top-2 right-2 p-1.5 rounded-full bg-black/45 hover:bg-black/70 text-white backdrop-blur-[2px] transition"
+                                title={`Tải ${msg.attachment.fileName}`}
+                                aria-label="Tải video"
+                              >
+                                <Download className="w-3.5 h-3.5" />
+                              </a>
+                            </div>
+                            {hasVideoCaption && (
+                              <p className="whitespace-pre-wrap px-3.5 pt-2">
+                                {renderLinkedText(msg.content, searchQuery, isMine)}
+                              </p>
+                            )}
+                          </div>
+                        )}
+
                         {isFile && (
                           <div className="space-y-1.5">
                             <a
@@ -531,7 +629,7 @@ export default function ChatMessageList({
                           </div>
                         )}
 
-                        {!isImage && !isFile && !isVoice && (
+                        {!isImage && !isFile && !isVoice && !isVideo && (
                           <p className="whitespace-pre-wrap">
                             {renderLinkedText(msg.content, searchQuery, isMine)}
                           </p>
@@ -539,7 +637,7 @@ export default function ChatMessageList({
 
                         <div
                           className={`flex items-center justify-end gap-1.5 text-[10px] ${
-                            isImage ? 'px-3.5 py-1.5' : 'mt-1'
+                            isImage || isVideo ? 'px-3.5 py-1.5' : 'mt-1'
                           } ${
                             isMine ? 'text-white/85' : 'text-slate-400'
                           }`}
@@ -574,12 +672,14 @@ export default function ChatMessageList({
                     )}
                   </div>
 
-                  {/* Thanh thao tac nhanh khi hover */}
+                  {/* Thanh thao tac nhanh khi hover (desktop) hoac cham vao tin nhan (mobile) */}
                   {canAct && (
                     <div
                       onClick={(e) => e.stopPropagation()}
-                      className={`relative flex items-center gap-0.5 transition-opacity ${
-                        openReactionForId === msg.id ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
+                      className={`relative flex items-center gap-0.5 transition-opacity shrink-0 ${
+                        openReactionForId === msg.id || activeActionMsgId === msg.id
+                          ? 'opacity-100'
+                          : 'opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto'
                       }`}
                     >
                       <button
@@ -645,15 +745,16 @@ export default function ChatMessageList({
                         </button>
                       )}
 
-                      {isMine && (
+                      {msg.id && (
                         <button
                           type="button"
                           onClick={() => {
-                            onRecall?.(msg.id);
-                            showToast('Đã thu hồi tin nhắn', 'info', 2200);
+                            setOpenReactionForId(null);
+                            setActiveActionMsgId(null);
+                            setRecallModalMsg(msg);
                           }}
                           className="p-1.5 rounded-full hover:bg-rose-100 text-slate-400 hover:text-rose-600"
-                          title="Thu hồi tin nhắn"
+                          title={isMine ? 'Thu hồi tin nhắn' : 'Gỡ ở phía bạn'}
                         >
                           <RotateCcw className="w-3.5 h-3.5" />
                         </button>
@@ -714,6 +815,87 @@ export default function ChatMessageList({
           <ArrowDown className="w-3.5 h-3.5 text-indigo-600" />
           <span>Xuống mới nhất</span>
         </button>
+      )}
+
+      {/* Hop thoai chon 2 che do thu hoi giong Messenger */}
+      {recallModalMsg && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-[1px] flex items-end sm:items-center justify-center p-3 sm:p-4"
+          onClick={() => setRecallModalMsg(null)}
+        >
+          <div
+            className="w-full max-w-sm bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between">
+              <h3 className="text-sm font-semibold text-slate-900">
+                Bạn muốn thu hồi tin nhắn này ở phía ai?
+              </h3>
+              <button
+                type="button"
+                onClick={() => setRecallModalMsg(null)}
+                className="p-1 rounded-lg hover:bg-slate-100 text-slate-500"
+                aria-label="Đóng"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-3 space-y-2">
+              {recallModalMsg.senderId === currentUserId &&
+                !recallModalMsg.isRecalled &&
+                !sessionClosed && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const id = recallModalMsg.id;
+                      setRecallModalMsg(null);
+                      onRecall?.(id, 'EVERYONE');
+                      showToast('Đã thu hồi tin nhắn với cả hai bên', 'info', 2500);
+                    }}
+                    className="w-full text-left p-3 rounded-xl border border-rose-200 bg-rose-50/70 hover:bg-rose-100/80 transition"
+                  >
+                    <div className="flex items-center gap-2 text-sm font-semibold text-rose-700">
+                      <RotateCcw className="w-4 h-4 shrink-0" />
+                      <span>Thu hồi với mọi người (Cả 2 bên)</span>
+                    </div>
+                    <p className="text-xs text-slate-600 mt-1 leading-relaxed">
+                      Tin nhắn này sẽ bị thu hồi với cả hai bên và hiển thị dòng &quot;Tin nhắn đã được thu hồi&quot;.
+                    </p>
+                  </button>
+                )}
+
+              <button
+                type="button"
+                onClick={() => {
+                  const id = recallModalMsg.id;
+                  setRecallModalMsg(null);
+                  onRecall?.(id, 'SELF');
+                  showToast('Đã gỡ tin nhắn ở phía bạn', 'info', 2500);
+                }}
+                className="w-full text-left p-3 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 transition"
+              >
+                <div className="flex items-center gap-2 text-sm font-semibold text-slate-800">
+                  <Trash2 className="w-4 h-4 shrink-0 text-slate-600" />
+                  <span>Thu hồi ở phía bạn</span>
+                </div>
+                <p className="text-xs text-slate-500 mt-1 leading-relaxed">
+                  Tin nhắn này sẽ bị xóa khỏi màn hình của bạn. Người kia vẫn thấy tin nhắn này bình thường.
+                </p>
+              </button>
+            </div>
+
+            <div className="px-3 pb-3 flex justify-end">
+              <button
+                type="button"
+                onClick={() => setRecallModalMsg(null)}
+                className="px-4 py-1.5 rounded-lg text-xs font-medium text-slate-600 hover:bg-slate-100"
+              >
+                Hủy
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

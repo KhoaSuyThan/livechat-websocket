@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Security.Claims;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using LiveChat.Api.Data;
 using LiveChat.Api.Models;
 using LiveChat.Api.Services;
@@ -17,6 +18,8 @@ public class AuthController : ControllerBase
     private const long MaxAvatarSizeBytes = 2 * 1024 * 1024; // 2 MB
     private const int AuthRateLimitMaxRequests = 15; // Toi da 15 lan login/register moi phut theo IP
     private static readonly ConcurrentDictionary<string, Queue<long>> AuthRateBuckets = new();
+    private static readonly Regex EmailRegex = new(@"^[^@\s]+@[^@\s]+\.[^@\s]+$", RegexOptions.Compiled);
+    private static readonly Regex PhoneDigitsRegex = new(@"^\d{9,15}$", RegexOptions.Compiled);
 
     private static readonly HashSet<string> AllowedAvatarExtensions = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -100,6 +103,119 @@ public class AuthController : ControllerBase
 
         var token = _jwtService.GenerateToken(user);
         return Ok(new AuthResponse(token, ChatDtoMapper.ToUserDto(user)));
+    }
+
+    /// <summary>
+    /// Cho phep khach hang vao chat truc tiep bang SDT hoac Gmail + Ten/Biet danh (khong can mat khau).
+    /// Neu SDT/Gmail da ton tai thi khoi phuc lich su chat va du an cu.
+    /// </summary>
+    [HttpPost("customer-enter")]
+    public async Task<ActionResult<AuthResponse>> CustomerEnter([FromBody] CustomerEnterRequest request)
+    {
+        if (!TryConsumeAuthRateLimit())
+        {
+            return StatusCode(429, new { message = "Thao tác quá nhanh. Vui lòng thử lại sau 1 phút." });
+        }
+
+        var rawContact = (request.Contact ?? string.Empty).Trim();
+        if (string.IsNullOrWhiteSpace(rawContact))
+        {
+            return BadRequest(new { message = "Vui lòng nhập số điện thoại hoặc địa chỉ Gmail/Email." });
+        }
+
+        bool isEmail = rawContact.Contains('@');
+        string normalizedContact;
+        User? user;
+
+        if (isEmail)
+        {
+            normalizedContact = rawContact.ToLowerInvariant();
+            if (normalizedContact.Length > 120 || !EmailRegex.IsMatch(normalizedContact))
+            {
+                return BadRequest(new { message = "Địa chỉ Gmail/Email không hợp lệ." });
+            }
+            user = await _db.Users.FirstOrDefaultAsync(u => u.Email == normalizedContact);
+        }
+        else
+        {
+            normalizedContact = NormalizePhone(rawContact);
+            if (!PhoneDigitsRegex.IsMatch(normalizedContact))
+            {
+                return BadRequest(new { message = "Vui lòng nhập số điện thoại (9–15 chữ số) hoặc địa chỉ Gmail/Email hợp lệ." });
+            }
+            user = await _db.Users.FirstOrDefaultAsync(u => u.Phone == normalizedContact);
+        }
+
+        var trimmedName = (request.DisplayName ?? string.Empty).Trim();
+
+        if (user != null)
+        {
+            if (user.Role != UserRoles.Customer)
+            {
+                return BadRequest(new { message = "Thông tin liên hệ này không thuộc tài khoản khách hàng." });
+            }
+
+            if (!string.IsNullOrEmpty(trimmedName))
+            {
+                if (trimmedName.Length < 2 || trimmedName.Length > 100)
+                {
+                    return BadRequest(new { message = "Tên hoặc biệt danh phải từ 2 đến 100 ký tự." });
+                }
+
+                if (!string.Equals(user.FullName, trimmedName, StringComparison.Ordinal))
+                {
+                    user.FullName = trimmedName;
+                    await _db.SaveChangesAsync();
+                    _connectionManager.UpdateUserFullName(user.Id, user.FullName);
+                    await BroadcastProfileUpdatedAsync(user);
+                }
+            }
+
+            var existingToken = _jwtService.GenerateToken(user);
+            return Ok(new AuthResponse(existingToken, ChatDtoMapper.ToUserDto(user)));
+        }
+
+        if (trimmedName.Length < 2 || trimmedName.Length > 100)
+        {
+            return BadRequest(new { message = "Vui lòng nhập tên hoặc biệt danh của bạn (2–100 ký tự)." });
+        }
+
+        var newUser = new User
+        {
+            Username = $"cust_{Guid.NewGuid().ToString("N")[..12]}",
+            PasswordHash = BCrypt.Net.BCrypt.HashPassword(Guid.NewGuid().ToString("N")),
+            FullName = trimmedName,
+            Role = UserRoles.Customer,
+            Department = null,
+            Phone = isEmail ? null : normalizedContact,
+            Email = isEmail ? normalizedContact : null,
+            IsOnline = false,
+            CreatedAt = DateTime.UtcNow
+        };
+
+        _db.Users.Add(newUser);
+        await _db.SaveChangesAsync();
+
+        var newToken = _jwtService.GenerateToken(newUser);
+        return Ok(new AuthResponse(newToken, ChatDtoMapper.ToUserDto(newUser)));
+    }
+
+    private static string NormalizePhone(string raw)
+    {
+        var cleaned = raw.Replace(" ", "")
+                         .Replace(".", "")
+                         .Replace("-", "")
+                         .Replace("(", "")
+                         .Replace(")", "");
+        if (cleaned.StartsWith("+84", StringComparison.Ordinal))
+        {
+            cleaned = "0" + cleaned[3..];
+        }
+        else if (cleaned.StartsWith("84", StringComparison.Ordinal) && cleaned.Length == 11)
+        {
+            cleaned = "0" + cleaned[2..];
+        }
+        return cleaned;
     }
 
     [Authorize]

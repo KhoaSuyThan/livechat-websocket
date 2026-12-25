@@ -17,6 +17,7 @@ public class AppDbContext : DbContext
     public DbSet<Message> Messages => Set<Message>();
     public DbSet<Attachment> Attachments => Set<Attachment>();
     public DbSet<MessageReaction> MessageReactions => Set<MessageReaction>();
+    public DbSet<MessageHiddenFor> MessageHiddenFors => Set<MessageHiddenFor>();
     public DbSet<QuickReply> QuickReplies => Set<QuickReply>();
     public DbSet<Notification> Notifications => Set<Notification>();
     public DbSet<CustomerProject> CustomerProjects => Set<CustomerProject>();
@@ -28,6 +29,14 @@ public class AppDbContext : DbContext
         modelBuilder.Entity<User>(entity =>
         {
             entity.HasIndex(u => u.Username).IsUnique();
+            entity.HasIndex(u => u.Phone)
+                .IsUnique()
+                .HasFilter("phone IS NOT NULL")
+                .HasDatabaseName("idx_users_phone_unique");
+            entity.HasIndex(u => u.Email)
+                .IsUnique()
+                .HasFilter("email IS NOT NULL")
+                .HasDatabaseName("idx_users_email_unique");
             entity.ToTable(t =>
             {
                 t.HasCheckConstraint("chk_users_role", "role IN ('CUSTOMER', 'AGENT')");
@@ -71,7 +80,7 @@ public class AppDbContext : DbContext
         {
             entity.ToTable(t =>
             {
-                t.HasCheckConstraint("chk_messages_msg_type", "msg_type IN ('TEXT', 'SYSTEM', 'IMAGE', 'FILE', 'VOICE')");
+                t.HasCheckConstraint("chk_messages_msg_type", "msg_type IN ('TEXT', 'SYSTEM', 'IMAGE', 'FILE', 'VOICE', 'VIDEO')");
                 t.HasCheckConstraint("chk_messages_status", "status IN ('SENT', 'DELIVERED', 'READ')");
             });
 
@@ -119,6 +128,26 @@ public class AppDbContext : DbContext
             entity.HasOne(r => r.User)
                 .WithMany()
                 .HasForeignKey(r => r.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<MessageHiddenFor>(entity =>
+        {
+            entity.HasIndex(h => new { h.MessageId, h.UserId })
+                .IsUnique()
+                .HasDatabaseName("idx_message_hidden_for_unique");
+
+            entity.HasIndex(h => new { h.UserId, h.MessageId })
+                .HasDatabaseName("idx_message_hidden_for_user");
+
+            entity.HasOne(h => h.Message)
+                .WithMany()
+                .HasForeignKey(h => h.MessageId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasOne(h => h.User)
+                .WithMany()
+                .HasForeignKey(h => h.UserId)
                 .OnDelete(DeleteBehavior.Cascade);
         });
 
