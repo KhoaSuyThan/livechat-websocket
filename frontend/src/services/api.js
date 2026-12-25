@@ -107,6 +107,10 @@ export const authApi = {
       body: JSON.stringify({ contact, displayName })
     }),
   me: () => request('/api/auth/me'),
+  logout: () =>
+    request('/api/auth/logout', {
+      method: 'POST'
+    }),
   updateProfile: (fullName) =>
     request('/api/auth/profile', {
       method: 'PUT',
@@ -153,6 +157,10 @@ export const sessionsApi = {
   close: (sessionId) =>
     request(`/api/sessions/${sessionId}/close`, {
       method: 'POST'
+    }),
+  remove: (sessionId) =>
+    request(`/api/sessions/${sessionId}`, {
+      method: 'DELETE'
     }),
   rate: (sessionId, rating, comment) =>
     request(`/api/sessions/${sessionId}/rating`, {

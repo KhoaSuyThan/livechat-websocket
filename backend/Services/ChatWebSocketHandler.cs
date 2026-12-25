@@ -73,10 +73,18 @@ public class ChatWebSocketHandler
         var userIdStr = principal.FindFirstValue(ClaimTypes.NameIdentifier);
         var role = principal.FindFirstValue(ClaimTypes.Role) ?? UserRoles.Customer;
         var fullName = principal.FindFirstValue("fullName") ?? "User";
+        var sessionId = principal.FindFirstValue("sid") ?? string.Empty;
 
         if (!long.TryParse(userIdStr, out var userId))
         {
             context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+            return;
+        }
+
+        // Chan ket noi WebSocket thu 2 neu tai khoan dang online o mot phien dang nhap (sid) khac
+        if (_connectionManager.HasOtherSessionOnline(userId, sessionId))
+        {
+            context.Response.StatusCode = StatusCodes.Status409Conflict;
             return;
         }
 
@@ -85,7 +93,9 @@ public class ChatWebSocketHandler
                        ?? "unknown";
 
         using var webSocket = await context.WebSockets.AcceptWebSocketAsync();
-        var conn = _connectionManager.AddConnection(userId, role, fullName, remoteIp, webSocket);
+        var conn = _connectionManager.AddConnection(userId, role, fullName, remoteIp, webSocket, sessionId);
+        // Neu chinh chu F5 hoac mo tab khac cung sid -> dong socket cu de luon giu duy nhat 1 ket noi
+        await _connectionManager.ReplaceSameSessionConnectionsAsync(userId, sessionId, conn.ConnectionId);
         _logger.LogInformation("WebSocket connected: userId={UserId}, role={Role}, ip={Ip}, connId={ConnId}",
             userId, role, remoteIp, conn.ConnectionId);
 
@@ -1169,6 +1179,8 @@ public class ChatWebSocketHandler
         await db.SaveChangesAsync();
 
         var relatedSessions = await db.ChatSessions
+            .Include(s => s.Customer)
+            .Include(s => s.Agent)
             .Where(s => s.Status != SessionStatuses.Closed && (s.CustomerId == userId || s.AgentId == userId))
             .ToListAsync();
 
@@ -1195,6 +1207,79 @@ public class ChatWebSocketHandler
             if (session.AgentId.HasValue && session.AgentId.Value != userId)
             {
                 await _connectionManager.SendToUserAsync(session.AgentId.Value, presencePacket);
+            }
+
+            // Tu dong bat/tat Chatbot theo trang thai Online/Offline cua nhan vien phu trach.
+            // Rieng lan dau vao phien (nhan vien chua tung tra loi tin nao) -> giu nguyen Bot bat cho toi khi nhan vien nhan tin dau tien.
+            if (user.Role == UserRoles.Agent &&
+                session.AgentId == userId &&
+                session.Status == SessionStatuses.Active)
+            {
+                var hasAgentReplied = await db.Messages.AnyAsync(m =>
+                    m.SessionId == session.Id &&
+                    m.SenderId == userId &&
+                    m.MsgType != MessageTypes.System);
+
+                if (hasAgentReplied && ((!isOnline && !session.BotActive) || (isOnline && session.BotActive)))
+                {
+                    session.BotActive = !isOnline;
+                    var sysContent = isOnline
+                        ? $"Nhân viên {user.FullName} đã trực tuyến trở lại — Trợ lý AI đã tạm dừng."
+                        : $"Nhân viên {user.FullName} hiện đang ngoại tuyến — Trợ lý AI tạm thời hỗ trợ bạn cho đến khi nhân viên trực tuyến lại.";
+
+                    var sysMsg = new Message
+                    {
+                        SessionId = session.Id,
+                        SenderId = userId,
+                        Sender = user,
+                        Content = sysContent,
+                        MsgType = MessageTypes.System,
+                        Status = MessageStatuses.Sent,
+                        CreatedAt = DateTime.UtcNow
+                    };
+                    db.Messages.Add(sysMsg);
+                    await db.SaveChangesAsync();
+
+                    var updatedDto = new SessionDto(
+                        session.Id,
+                        session.CustomerId,
+                        session.Customer?.FullName ?? "Khách hàng",
+                        _connectionManager.IsUserOnline(session.CustomerId),
+                        session.AgentId,
+                        session.Agent?.FullName,
+                        isOnline,
+                        session.Status,
+                        session.CreatedAt,
+                        session.ClosedAt,
+                        ChatDtoMapper.FormatLastMessagePreview(sysMsg),
+                        sysMsg.CreatedAt,
+                        session.Rating,
+                        session.RatingComment,
+                        ChatDtoMapper.BuildAvatarUrl(session.CustomerId, session.Customer?.AvatarUpdatedAt),
+                        ChatDtoMapper.BuildAvatarUrl(userId, user.AvatarUpdatedAt),
+                        session.Department,
+                        session.ProjectName,
+                        session.BotActive
+                    );
+
+                    var sysMsgDto = ChatDtoMapper.ToMessageDto(sysMsg);
+                    var sessionUpdatedPacket = new ChatPacket
+                    {
+                        Type = PacketTypes.SessionUpdated,
+                        SessionId = session.Id,
+                        SenderId = userId,
+                        SenderName = user.FullName,
+                        ServerMsgId = sysMsg.Id,
+                        Timestamp = DateTime.UtcNow,
+                        Payload = JsonSerializer.SerializeToElement(new
+                        {
+                            session = updatedDto,
+                            systemMessage = sysMsgDto
+                        }, JsonOptions)
+                    };
+
+                    await BroadcastToSessionParticipantsAsync(session, sessionUpdatedPacket);
+                }
             }
         }
 

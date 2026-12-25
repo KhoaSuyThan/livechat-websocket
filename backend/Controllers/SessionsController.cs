@@ -652,11 +652,29 @@ public class SessionsController : ControllerBase
         }
 
         var previousAgentId = session.AgentId;
+        var isSameDepartment = string.Equals(session.Department, targetDept, StringComparison.OrdinalIgnoreCase);
         var nextAgent = await _assigner.SelectNextAgentAsync(_db, targetDept, excludeAgentId: previousAgentId);
 
-        // Neu phong ban dich day tai hoac khong ai Online -> dua vao Hang doi FIFO cua phong ban dich
+        // Neu phong ban dich day tai hoac khong ai Online -> kiem tra rieng truong hop phong ban chi co 1 nguoi
         if (nextAgent == null)
         {
+            if (isSameDepartment)
+            {
+                var deptMemberCount = await _db.Users
+                    .AsNoTracking()
+                    .CountAsync(u => u.Role == UserRoles.Agent
+                                     && u.Department == targetDept
+                                     && u.Username != AutoReplyBotService.BotUsername
+                                     && RoundRobinAssignerService.OfficialAgentUsernames.Contains(u.Username));
+                if (deptMemberCount <= 1)
+                {
+                    return BadRequest(new
+                    {
+                        message = "Phòng ban này chỉ có 1 nhân viên nên không thể chuyển cho người khác cùng bộ phận."
+                    });
+                }
+            }
+
             session.Department = targetDept;
             session.AgentId = null;
             session.Agent = null;
@@ -668,11 +686,15 @@ public class SessionsController : ControllerBase
             var positions = await _queueService.ComputeQueuePositionsAsync(_db, targetDept);
             var qPos = positions.TryGetValue(session.Id, out var p) ? p : 1;
 
+            var qSysContent = isSameDepartment
+                ? $"Nhân viên {fullName} đã đưa phiên hỗ trợ vào hàng đợi nội bộ bộ phận {SupportDepartments.GetDisplayName(targetDept)} (vị trí #{qPos})."
+                : $"Nhân viên {fullName} đã chuyển phiên hỗ trợ sang hàng đợi bộ phận {SupportDepartments.GetDisplayName(targetDept)} (vị trí #{qPos}).";
+
             var qSysMsg = new Message
             {
                 SessionId = session.Id,
                 SenderId = userId,
-                Content = $"Nhân viên {fullName} đã chuyển phiên hỗ trợ sang hàng đợi bộ phận {SupportDepartments.GetDisplayName(targetDept)} (vị trí #{qPos}).",
+                Content = qSysContent,
                 MsgType = MessageTypes.System,
                 Status = MessageStatuses.Sent,
                 CreatedAt = DateTime.UtcNow
@@ -717,11 +739,15 @@ public class SessionsController : ControllerBase
         session.QueuedAt = null;
         session.BotActive = true;
 
+        var sysContent = isSameDepartment
+            ? $"Nhân viên {fullName} đã bàn giao phiên hỗ trợ trong cùng bộ phận {SupportDepartments.GetDisplayName(targetDept)} cho {nextAgent.FullName}."
+            : $"Nhân viên {fullName} đã chuyển phiên hỗ trợ sang bộ phận {SupportDepartments.GetDisplayName(targetDept)} — phân công cho {nextAgent.FullName}.";
+
         var sysMsg = new Message
         {
             SessionId = session.Id,
             SenderId = userId,
-            Content = $"Nhân viên {fullName} đã chuyển phiên hỗ trợ sang bộ phận {SupportDepartments.GetDisplayName(targetDept)} — phân công cho {nextAgent.FullName}.",
+            Content = sysContent,
             MsgType = MessageTypes.System,
             Status = MessageStatuses.Sent,
             CreatedAt = DateTime.UtcNow
@@ -840,6 +866,80 @@ public class SessionsController : ControllerBase
         }
 
         return Ok(dto);
+    }
+
+    [HttpDelete("{id:long}")]
+    public async Task<IActionResult> DeleteSession(long id)
+    {
+        var (userId, _, _) = GetCurrentUser();
+        var session = await _db.ChatSessions.FirstOrDefaultAsync(s => s.Id == id);
+        if (session == null)
+        {
+            return NotFound(new { message = "Không tìm thấy phiên hỗ trợ." });
+        }
+
+        // Chi cho phep khach hang chu phien hoac nhan vien phu trach xoa phien
+        if (session.CustomerId != userId && session.AgentId != userId)
+        {
+            return Forbid();
+        }
+
+        var customerId = session.CustomerId;
+        var agentId = session.AgentId;
+        var wasWaiting = session.Status == SessionStatuses.Waiting;
+        var waitingDept = session.Department;
+
+        // Xoa sach cac ban ghi phu thuoc theo thu tu tranh loi khoa ngoai
+        var notifications = await _db.Notifications.Where(n => n.SessionId == id).ToListAsync();
+        if (notifications.Count > 0) _db.Notifications.RemoveRange(notifications);
+
+        var msgIds = await _db.Messages.Where(m => m.SessionId == id).Select(m => m.Id).ToListAsync();
+        if (msgIds.Count > 0)
+        {
+            var reactions = await _db.MessageReactions.Where(r => msgIds.Contains(r.MessageId)).ToListAsync();
+            if (reactions.Count > 0) _db.MessageReactions.RemoveRange(reactions);
+
+            var hiddenEntries = await _db.MessageHiddenFors.Where(h => msgIds.Contains(h.MessageId)).ToListAsync();
+            if (hiddenEntries.Count > 0) _db.MessageHiddenFors.RemoveRange(hiddenEntries);
+
+            // Go lien ket reply_to_msg_id truoc khi xoa messages
+            var replyMsgs = await _db.Messages.Where(m => m.SessionId == id && m.ReplyToMsgId != null).ToListAsync();
+            foreach (var rm in replyMsgs) rm.ReplyToMsgId = null;
+            if (replyMsgs.Count > 0) await _db.SaveChangesAsync();
+
+            var messages = await _db.Messages.Where(m => m.SessionId == id).ToListAsync();
+            _db.Messages.RemoveRange(messages);
+        }
+
+        var attachments = await _db.Attachments.Where(a => a.SessionId == id).ToListAsync();
+        if (attachments.Count > 0) _db.Attachments.RemoveRange(attachments);
+
+        _db.ChatSessions.Remove(session);
+        await _db.SaveChangesAsync();
+
+        // Dong bo real-time xoa phien sang ca 2 phia (va hang doi neu phien dang WAITING)
+        var deletedPacket = new ChatPacket
+        {
+            Type = PacketTypes.SessionDeleted,
+            SessionId = id,
+            SenderId = userId,
+            Timestamp = DateTime.UtcNow,
+            Payload = JsonSerializer.SerializeToElement(new { sessionId = id }, JsonOptions)
+        };
+
+        await _connectionManager.SendToUserAsync(customerId, deletedPacket);
+        if (agentId.HasValue && agentId.Value != customerId)
+        {
+            await _connectionManager.SendToUserAsync(agentId.Value, deletedPacket);
+            await _queueService.TryDispatchQueuedSessionsForAgentAsync(_db, agentId.Value);
+        }
+        else if (wasWaiting && !string.IsNullOrWhiteSpace(waitingDept))
+        {
+            await _queueService.SendToDepartmentAgentsAsync(_db, waitingDept, deletedPacket);
+            await _queueService.BroadcastQueuePositionsAsync(_db, waitingDept);
+        }
+
+        return Ok(new { sessionId = id, message = "Đã xóa phiên hỗ trợ." });
     }
 
     [HttpPost("{id:long}/rating")]

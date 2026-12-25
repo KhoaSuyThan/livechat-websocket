@@ -8,7 +8,8 @@ import {
   Activity,
   Volume2,
   VolumeX,
-  MoreVertical
+  MoreVertical,
+  Menu
 } from 'lucide-react';
 import { getDepartmentInfo } from '../utils/departments';
 import UserAvatar from './UserAvatar';
@@ -33,6 +34,7 @@ export default function ConnectionStatusBar({
   unreadNotificationCount = 0,
   onSelectNotification,
   onMarkAllNotificationsRead,
+  onOpenSidebar,
   onLogout
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
@@ -97,48 +99,61 @@ export default function ConnectionStatusBar({
     : `@${user.username}`;
 
   return (
-    <header className="bg-slate-900 text-slate-100 border-b border-slate-800 px-3 sm:px-4 py-2 flex items-center justify-between gap-2 shadow-sm z-30 shrink-0">
-      <button
-        type="button"
-        onClick={onOpenProfile}
-        className="flex items-center gap-2 px-1.5 py-1 -ml-1.5 rounded-xl hover:bg-slate-800 transition text-left group min-w-0"
-        title="Mở thông tin cá nhân & đổi Avatar"
-      >
-        <UserAvatar
-          name={user.fullName}
-          avatarUrl={user.avatarUrl}
-          size="sm"
-          isOnline={wsStatus === 'CONNECTED'}
-        />
-        <div className="min-w-0">
-          <div className="font-semibold text-white text-sm leading-tight flex items-center gap-1.5">
-            <span className="truncate max-w-[140px] sm:max-w-[220px]">{user.fullName}</span>
-            <span className="hidden sm:inline text-[11px] font-medium px-1.5 py-0.5 rounded bg-indigo-500/20 text-indigo-200 border border-indigo-400/20 shrink-0">
-              {user.role === 'AGENT' ? 'Nhân viên' : 'Khách hàng'}
-            </span>
-            {user.role === 'AGENT' && user.department && getDepartmentInfo(user.department) && (
-              <span
-                className={`hidden md:inline text-[11px] font-semibold px-1.5 py-0.5 rounded border shrink-0 ${
-                  getDepartmentInfo(user.department).badgeCls
-                }`}
-              >
-                {getDepartmentInfo(user.department).shortLabel} · {getDepartmentInfo(user.department).label}
+    <header className="bg-slate-900 text-slate-100 border-b border-slate-800 px-2.5 sm:px-4 py-2 flex items-center justify-between gap-2 shadow-sm z-30 shrink-0">
+      <div className="flex items-center gap-1.5 min-w-0">
+        {onOpenSidebar && (
+          <button
+            type="button"
+            onClick={onOpenSidebar}
+            className="md:hidden p-1.5 -ml-1 rounded-lg text-slate-200 hover:bg-slate-800 transition shrink-0"
+            title="Mở danh sách phiên chat"
+            aria-label="Mở danh sách phiên chat"
+          >
+            <Menu className="w-5 h-5" />
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={onOpenProfile}
+          className="flex items-center gap-2 px-1.5 py-1 sm:-ml-1.5 rounded-xl hover:bg-slate-800 transition text-left group min-w-0"
+          title="Mở thông tin cá nhân & đổi Avatar"
+        >
+          <UserAvatar
+            name={user.fullName}
+            avatarUrl={user.avatarUrl}
+            size="sm"
+            isOnline={wsStatus === 'CONNECTED'}
+          />
+          <div className="min-w-0">
+            <div className="font-semibold text-white text-xs sm:text-sm leading-tight flex items-center gap-1.5">
+              <span className="truncate max-w-[130px] sm:max-w-[220px]">{user.fullName}</span>
+              <span className="hidden sm:inline text-[11px] font-medium px-1.5 py-0.5 rounded bg-indigo-500/20 text-indigo-200 border border-indigo-400/20 shrink-0">
+                {user.role === 'AGENT' ? 'Nhân viên' : 'Khách hàng'}
               </span>
-            )}
+              {user.role === 'AGENT' && user.department && getDepartmentInfo(user.department) && (
+                <span
+                  className={`hidden md:inline text-[11px] font-semibold px-1.5 py-0.5 rounded border shrink-0 ${
+                    getDepartmentInfo(user.department).badgeCls
+                  }`}
+                >
+                  {getDepartmentInfo(user.department).shortLabel} · {getDepartmentInfo(user.department).label}
+                </span>
+              )}
+            </div>
+            <div className="text-[11px] text-slate-400 group-hover:text-indigo-300 transition truncate">
+              {contactSubtitle}
+              <span className="hidden sm:inline"> · Bấm để sửa hồ sơ &amp; Avatar</span>
+            </div>
           </div>
-          <div className="text-[11px] text-slate-400 group-hover:text-indigo-300 transition truncate">
-            {contactSubtitle}
-            <span className="hidden sm:inline"> · Bấm để sửa hồ sơ &amp; Avatar</span>
-          </div>
-        </div>
-      </button>
+        </button>
+      </div>
 
       <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
         <div
           className={`inline-flex items-center gap-1 sm:gap-1.5 px-2 sm:px-2.5 py-1 rounded-full border text-[11px] sm:text-xs font-medium ${statusBadge.cls}`}
           title={statusBadge.label}
         >
-          <StatusIcon className={`w-3.5 h-3.5 ${wsStatus === 'RECONNECTING' || wsStatus === 'CONNECTING' ? 'animate-spin' : ''}`} />
+          <StatusIcon className={`w-3.5 h-3.5 shrink-0 ${wsStatus === 'RECONNECTING' || wsStatus === 'CONNECTING' ? 'animate-spin' : ''}`} />
           <span className="sm:hidden">{statusBadge.shortLabel}</span>
           <span className="hidden sm:inline">{statusBadge.label}</span>
           {wsStatus === 'CONNECTED' && typeof wsMeta?.rttMs === 'number' && (
@@ -191,6 +206,7 @@ export default function ConnectionStatusBar({
               type="button"
               onClick={onOpenMonitor}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-indigo-500/20 hover:bg-indigo-500/30 text-indigo-200 border border-indigo-400/30 transition"
+              title="Giám sát kết nối WebSocket Server (Live Monitor)"
             >
               <Activity className="w-3.5 h-3.5" />
               <span>Giám sát Server</span>
@@ -221,6 +237,7 @@ export default function ConnectionStatusBar({
                 ? 'bg-indigo-600 text-white border-indigo-500'
                 : 'bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-700'
             }`}
+            title="Mở nhật ký gói tin WebSocket (Packet Log)"
           >
             <Terminal className="w-3.5 h-3.5" />
             <span>Log gói tin</span>

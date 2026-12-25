@@ -14,8 +14,8 @@ import {
   Bot,
   Send,
   Layers,
-  ArrowLeft,
-  Menu
+  Trash2,
+  X
 } from 'lucide-react';
 import { projectsApi, sessionsApi } from '../services/api';
 import { useLiveChat } from '../hooks/useLiveChat';
@@ -36,6 +36,7 @@ import NetworkLogPanel from '../components/NetworkLogPanel';
 import ProfileModal from '../components/ProfileModal';
 import UserAvatar from '../components/UserAvatar';
 import ThemePickerButton from '../components/ThemePickerButton';
+import ConfirmDialog from '../components/ConfirmDialog';
 
 export default function CustomerChatPage({ user, token, onUserUpdated, onLogout }) {
   const {
@@ -69,8 +70,6 @@ export default function CustomerChatPage({ user, token, onUserUpdated, onLogout 
 
   // Mac dinh khi dang nhap: selectedId = null -> hien thi ngay Khung chat moi voi loi chao Chatbot
   const [selectedId, setSelectedId] = useState(null);
-  // Tren mobile (< md): 'chat' de vao thang khung chat hoac 'list' de xem lich su phien
-  const [mobileView, setMobileView] = useState('chat');
   const [myProjects, setMyProjects] = useState([]);
   const [pendingProject, setPendingProject] = useState('');
   const [newChatText, setNewChatText] = useState('');
@@ -173,7 +172,7 @@ export default function CustomerChatPage({ user, token, onUserUpdated, onLogout 
         return [created, ...prev];
       });
       setSelectedId(created.id);
-      setMobileView('chat');
+      setMobileSidebarOpen(false);
       setNewChatText('');
       if (created.status === 'WAITING' && created.department) {
         showToast(
@@ -274,14 +273,44 @@ export default function CustomerChatPage({ user, token, onUserUpdated, onLogout 
     );
   };
 
-  const handleCloseSession = async () => {
-    if (!activeSession || activeSession.status === 'CLOSED') return;
+  const [confirmAction, setConfirmAction] = useState(null); // { type: 'close' | 'delete', sessionId }
+  const [confirmLoading, setConfirmLoading] = useState(false);
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+
+  const handleCloseSession = (sessionId = activeSession?.id) => {
+    if (!sessionId) return;
+    setConfirmAction({ type: 'close', sessionId });
+  };
+
+  const handleDeleteSession = (sessionId) => {
+    if (!sessionId) return;
+    setConfirmAction({ type: 'delete', sessionId });
+  };
+
+  const executeConfirmAction = async () => {
+    if (!confirmAction) return;
+    setConfirmLoading(true);
     try {
-      const closed = await sessionsApi.close(activeSession.id);
-      setSessions((prev) => prev.map((s) => (s.id === closed.id ? closed : s)));
-      showToast('Đã kết thúc phiên hỗ trợ', 'info');
+      if (confirmAction.type === 'close') {
+        const closed = await sessionsApi.close(confirmAction.sessionId);
+        setSessions((prev) => prev.map((s) => (s.id === closed.id ? closed : s)));
+        showToast('Đã kết thúc phiên hỗ trợ', 'info');
+      } else if (confirmAction.type === 'delete') {
+        await sessionsApi.remove(confirmAction.sessionId);
+        setSessions((prev) => prev.filter((s) => s.id !== confirmAction.sessionId));
+        if (selectedId === confirmAction.sessionId) {
+          setSelectedId(null);
+        }
+        showToast(`Đã xóa phiên #${confirmAction.sessionId}`, 'info');
+      }
+      setConfirmAction(null);
     } catch (err) {
-      showToast(err.message || 'Không thể kết thúc phiên hỗ trợ', 'error');
+      showToast(
+        err.message || (confirmAction.type === 'delete' ? 'Không thể xóa phiên' : 'Không thể kết thúc phiên hỗ trợ'),
+        'error'
+      );
+    } finally {
+      setConfirmLoading(false);
     }
   };
 
@@ -372,15 +401,24 @@ export default function CustomerChatPage({ user, token, onUserUpdated, onLogout 
         onOpenProfile={() => setShowProfile(true)}
         showLogs={showLogs}
         onToggleLogs={() => setShowLogs((v) => !v)}
+        onOpenSidebar={() => setMobileSidebarOpen(true)}
         onLogout={onLogout}
       />
 
-      <div className="flex-1 flex min-h-0">
-        {/* Cot trai: Nut tao cuoc tro chuyen moi + Lich su cac phien da mo (1 cot toan man hinh tren mobile) */}
+      <div className="relative flex-1 flex min-h-0">
+        {/* Nen mo cho Drawer danh sach phien tren dien thoai */}
+        {mobileSidebarOpen && (
+          <div
+            className="fixed inset-0 z-30 bg-slate-900/45 backdrop-blur-[1px] md:hidden"
+            onClick={() => setMobileSidebarOpen(false)}
+          />
+        )}
+
+        {/* Cot trai: Drawer tren mobile, cot co dinh 288px tren desktop */}
         <aside
-          className={`${
-            mobileView === 'list' ? 'flex w-full' : 'hidden'
-          } md:flex md:w-72 bg-gradient-to-b from-indigo-100/80 via-sky-50/80 to-slate-200/70 border-r border-indigo-200/80 flex-col shrink-0`}
+          className={`fixed inset-y-0 left-0 z-40 w-[85vw] max-w-xs md:static md:z-auto md:w-72 bg-gradient-to-b from-indigo-100/95 via-sky-50/95 to-slate-200/95 md:from-indigo-100/80 md:via-sky-50/80 md:to-slate-200/70 border-r border-indigo-200/80 flex flex-col shrink-0 shadow-xl md:shadow-none transition-transform duration-200 ${
+            mobileSidebarOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0'
+          }`}
         >
           <div className="p-3 border-b border-indigo-200/70 space-y-2 bg-indigo-100/60">
             <div className="flex items-center justify-between gap-2">
@@ -389,10 +427,11 @@ export default function CustomerChatPage({ user, token, onUserUpdated, onLogout 
               </h2>
               <button
                 type="button"
-                onClick={() => setMobileView('chat')}
-                className="md:hidden text-xs font-medium text-indigo-700 px-2 py-0.5 rounded-md bg-white border border-indigo-200"
+                onClick={() => setMobileSidebarOpen(false)}
+                className="md:hidden p-1 rounded-lg text-slate-500 hover:bg-indigo-200/60"
+                aria-label="Đóng danh sách"
               >
-                Quay lại
+                <X className="w-4 h-4" />
               </button>
             </div>
             <button
@@ -400,7 +439,7 @@ export default function CustomerChatPage({ user, token, onUserUpdated, onLogout 
               onClick={() => {
                 setSelectedId(null);
                 setPendingProject('');
-                setMobileView('chat');
+                setMobileSidebarOpen(false);
               }}
               className={`w-full inline-flex items-center justify-center gap-1.5 py-2 rounded-xl text-xs font-semibold transition ${
                 selectedId === null
@@ -420,14 +459,22 @@ export default function CustomerChatPage({ user, token, onUserUpdated, onLogout 
               </div>
             )}
             {sessions.map((s) => (
-              <button
+              <div
                 key={s.id}
-                type="button"
                 onClick={() => {
                   setSelectedId(s.id);
-                  setMobileView('chat');
+                  setMobileSidebarOpen(false);
                 }}
-                className={`w-full text-left p-3 rounded-xl border transition ${
+                role="button"
+                tabIndex={0}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    setSelectedId(s.id);
+                    setMobileSidebarOpen(false);
+                  }
+                }}
+                className={`group w-full text-left p-3 rounded-xl border transition cursor-pointer ${
                   selectedId === s.id
                     ? 'bg-white border-indigo-500 ring-2 ring-indigo-500/15 shadow-sm'
                     : 'bg-white/95 hover:bg-white border-slate-200/90 hover:border-slate-300 shadow-2xs'
@@ -444,7 +491,21 @@ export default function CustomerChatPage({ user, token, onUserUpdated, onLogout 
                     <span className="text-xs font-semibold text-slate-800 truncate">Phiên #{s.id}</span>
                     {renderDeptBadge(s.department)}
                   </div>
-                  {renderStatusBadge(s)}
+                  <div className="flex items-center gap-1 shrink-0">
+                    {renderStatusBadge(s)}
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleDeleteSession(s.id);
+                      }}
+                      className="p-1 rounded-md text-slate-400 hover:text-rose-600 hover:bg-rose-50 opacity-70 group-hover:opacity-100 transition"
+                      title="Xóa phiên này"
+                      aria-label={`Xóa phiên #${s.id}`}
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
                 </div>
                 {s.projectName && (
                   <div className="text-[10px] font-medium text-indigo-700 bg-indigo-50 border border-indigo-100 rounded px-1.5 py-0.5 inline-block mb-1 max-w-full truncate">
@@ -464,7 +525,7 @@ export default function CustomerChatPage({ user, token, onUserUpdated, onLogout 
                     <div className="text-[11px] text-slate-400 truncate mt-1">{s.lastMessage}</div>
                   )
                 )}
-              </button>
+              </div>
             ))}
           </div>
         </aside>
@@ -475,9 +536,7 @@ export default function CustomerChatPage({ user, token, onUserUpdated, onLogout 
           onDragOver={handleDragOver}
           onDragLeave={handleDragLeave}
           onDrop={handleDrop}
-          className={`${
-            mobileView === 'chat' ? 'flex' : 'hidden'
-          } md:flex relative flex-1 flex-col min-w-0 bg-white`}
+          className="relative flex flex-1 flex-col min-w-0 bg-white"
         >
           {isDragging && (
             <div className="absolute inset-0 z-40 bg-indigo-600/15 backdrop-blur-[1px] border-2 border-dashed border-indigo-500 flex flex-col items-center justify-center pointer-events-none">
@@ -492,16 +551,7 @@ export default function CustomerChatPage({ user, token, onUserUpdated, onLogout 
             /* Khung chat moi mo ngay khi dang nhap: Chatbot chao + chon Du an + chon Phong ban + FAQ */
             <>
               <div className="px-3 sm:px-4 py-2.5 sm:py-3 border-b border-slate-200 flex items-center justify-between gap-2 sm:gap-3 bg-white shadow-2xs z-10">
-                <div className="flex items-center gap-2 min-w-0">
-                  <button
-                    type="button"
-                    onClick={() => setMobileView('list')}
-                    className="md:hidden p-1.5 -ml-1 rounded-lg hover:bg-slate-100 text-slate-600 shrink-0"
-                    title="Danh sách cuộc trò chuyện"
-                    aria-label="Mở danh sách cuộc trò chuyện"
-                  >
-                    <Menu className="w-5 h-5" />
-                  </button>
+                <div className="flex items-center gap-2.5 min-w-0">
                   <div className="w-9 h-9 rounded-full bg-indigo-600 text-white flex items-center justify-center shrink-0">
                     <Bot className="w-5 h-5" />
                   </div>
@@ -593,7 +643,7 @@ export default function CustomerChatPage({ user, token, onUserUpdated, onLogout 
                         <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 mb-1.5">
                           Kết nối phòng ban
                         </div>
-                        <div className="grid grid-cols-2 gap-2">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                           {DEPARTMENTS.map((dept) => (
                             <button
                               key={dept.code}
@@ -689,16 +739,7 @@ export default function CustomerChatPage({ user, token, onUserUpdated, onLogout 
           ) : (
             <>
               <div className="px-3 sm:px-4 py-2.5 sm:py-3 border-b border-slate-200 flex items-center justify-between gap-2 sm:gap-3 bg-white shadow-2xs z-10">
-                <div className="flex items-center gap-2 min-w-0">
-                  <button
-                    type="button"
-                    onClick={() => setMobileView('list')}
-                    className="md:hidden p-1.5 -ml-1 rounded-lg hover:bg-slate-100 text-slate-600 shrink-0"
-                    title="Quay lại danh sách phiên"
-                    aria-label="Quay lại danh sách phiên"
-                  >
-                    <ArrowLeft className="w-5 h-5" />
-                  </button>
+                <div className="flex items-center gap-2.5 min-w-0">
                   <UserAvatar
                     name={activeSession.agentName || 'Trợ lý ảo'}
                     avatarUrl={activeSession.agentAvatarUrl}
@@ -775,13 +816,22 @@ export default function CustomerChatPage({ user, token, onUserUpdated, onLogout 
                   {activeSession.status !== 'CLOSED' && (
                     <button
                       type="button"
-                      onClick={handleCloseSession}
+                      onClick={() => handleCloseSession(activeSession.id)}
                       className="px-2 sm:px-3 py-1.5 rounded-lg border border-slate-300 hover:bg-slate-100 text-[11px] sm:text-xs font-medium text-slate-700"
                     >
                       <span className="sm:hidden">Đóng</span>
                       <span className="hidden sm:inline">Kết thúc phiên</span>
                     </button>
                   )}
+
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteSession(activeSession.id)}
+                    className="p-1.5 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-600 transition"
+                    title="Xóa vĩnh viễn phiên này"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
                 </div>
               </div>
 
@@ -950,6 +1000,24 @@ export default function CustomerChatPage({ user, token, onUserUpdated, onLogout 
         onClose={() => setShowProfile(false)}
         user={user}
         onUserUpdated={onUserUpdated}
+      />
+      <ConfirmDialog
+        open={Boolean(confirmAction)}
+        variant={confirmAction?.type === 'delete' ? 'danger' : 'warning'}
+        title={
+          confirmAction?.type === 'delete'
+            ? `Xóa vĩnh viễn phiên #${confirmAction.sessionId}?`
+            : `Kết thúc phiên hỗ trợ #${confirmAction?.sessionId}?`
+        }
+        description={
+          confirmAction?.type === 'delete'
+            ? 'Toàn bộ tin nhắn, ảnh và tệp đính kèm trong phiên này sẽ bị xóa khỏi hệ thống và không thể khôi phục.'
+            : 'Sau khi kết thúc, cả hai bên sẽ không thể gửi thêm tin nhắn trong phiên này. Bạn có thể đánh giá chất lượng hỗ trợ ngay sau đó.'
+        }
+        confirmLabel={confirmAction?.type === 'delete' ? 'Xóa phiên' : 'Kết thúc phiên'}
+        loading={confirmLoading}
+        onConfirm={executeConfirmAction}
+        onCancel={() => setConfirmAction(null)}
       />
     </div>
   );

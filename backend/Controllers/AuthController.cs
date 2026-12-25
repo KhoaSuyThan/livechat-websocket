@@ -101,6 +101,15 @@ public class AuthController : ControllerBase
             return Unauthorized(new { message = "Sai tên đăng nhập hoặc mật khẩu." });
         }
 
+        // Moi tai khoan chi cho phep 1 nguoi dang nhap tai 1 thoi diem -> chan thiet bi B neu thiet bi A dang Online
+        if (_connectionManager.IsUserOnline(user.Id))
+        {
+            return Conflict(new
+            {
+                message = "Tài khoản này hiện đang được đăng nhập ở một thiết bị khác. Vui lòng đăng xuất thiết bị cũ rồi thử lại."
+            });
+        }
+
         var token = _jwtService.GenerateToken(user);
         return Ok(new AuthResponse(token, ChatDtoMapper.ToUserDto(user)));
     }
@@ -219,6 +228,24 @@ public class AuthController : ControllerBase
     }
 
     [Authorize]
+    [HttpPost("logout")]
+    public async Task<IActionResult> Logout()
+    {
+        var user = await GetCurrentUserEntityAsync();
+        if (user == null)
+        {
+            return Unauthorized();
+        }
+
+        // Giai phong ngay ket noi WebSocket va trang thai Online de co the dang nhap o thiet bi khac
+        await _connectionManager.CloseAllUserConnectionsAsync(user.Id, "USER_LOGOUT");
+        user.IsOnline = false;
+        await _db.SaveChangesAsync();
+
+        return Ok(new { message = "Đã đăng xuất thành công." });
+    }
+
+    [Authorize]
     [HttpGet("me")]
     public async Task<ActionResult<UserDto>> Me()
     {
@@ -332,7 +359,9 @@ public class AuthController : ControllerBase
         _connectionManager.UpdateUserFullName(user.Id, user.FullName);
         await BroadcastProfileUpdatedAsync(user);
 
-        var newToken = _jwtService.GenerateToken(user);
+        // Giu nguyen ma phien (sid) hien tai khi cap nhat ho so
+        var currentSid = User.FindFirstValue("sid");
+        var newToken = _jwtService.GenerateToken(user, currentSid);
         return Ok(new AuthResponse(newToken, ChatDtoMapper.ToUserDto(user)));
     }
 

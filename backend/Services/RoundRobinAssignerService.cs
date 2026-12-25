@@ -62,13 +62,11 @@ public class RoundRobinAssignerService
 
         var pool = officialCandidates.Count > 0 ? officialCandidates : candidates;
 
-        if (excludeAgentId.HasValue && pool.Count > 1)
+        // Neu co chi dinh excludeAgentId (chuyen giao phien) -> loai bo chinh nhan vien hien tai;
+        // neu phong ban chi co 1 nguoi (PM, BA) thi pool se rong va tra ve null de bao khong the chuyen trung.
+        if (excludeAgentId.HasValue)
         {
-            var filtered = pool.Where(u => u.Id != excludeAgentId.Value).ToList();
-            if (filtered.Count > 0)
-            {
-                pool = filtered;
-            }
+            pool = pool.Where(u => u.Id != excludeAgentId.Value).ToList();
         }
 
         if (pool.Count == 0)

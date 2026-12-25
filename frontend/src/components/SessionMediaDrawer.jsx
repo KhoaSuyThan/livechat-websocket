@@ -73,7 +73,7 @@ export default function SessionMediaDrawer({
   ];
 
   return (
-    <aside className="fixed inset-0 z-40 w-full md:static md:w-80 bg-white border-l border-slate-200 flex flex-col shrink-0">
+    <aside className="fixed inset-0 z-40 w-full md:static md:inset-auto md:w-80 bg-white border-l border-slate-200 flex flex-col shrink-0">
       <div className="px-3.5 py-3 border-b border-slate-200 flex items-center justify-between">
         <span className="text-xs font-semibold uppercase tracking-wider text-slate-700">
           Kho lưu trữ phiên

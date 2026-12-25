@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { BellRing, MessageSquare, CheckCircle2, X, Search, Star, Zap, FolderOpen, UploadCloud, ArrowRightLeft, Layers, Bot, Clock, ArrowLeft } from 'lucide-react';
+import { BellRing, MessageSquare, CheckCircle2, X, Search, Star, Zap, FolderOpen, UploadCloud, ArrowRightLeft, Layers, Bot, Clock, Trash2, ArrowLeft } from 'lucide-react';
 import { quickRepliesApi, sessionsApi } from '../services/api';
 import { useLiveChat } from '../hooks/useLiveChat';
 import { DEPARTMENTS, getDepartmentInfo } from '../utils/departments';
@@ -17,6 +17,7 @@ import ServerMonitorModal from '../components/ServerMonitorModal';
 import ProfileModal from '../components/ProfileModal';
 import UserAvatar from '../components/UserAvatar';
 import ThemePickerButton from '../components/ThemePickerButton';
+import ConfirmDialog from '../components/ConfirmDialog';
 
 export default function AgentDashboardPage({ user, token, onUserUpdated, onLogout }) {
   const {
@@ -269,13 +270,51 @@ export default function AgentDashboardPage({ user, token, onUserUpdated, onLogou
     }
   };
 
-  const handleCloseSession = async (sessionId) => {
+  const [confirmAction, setConfirmAction] = useState(null); // { type: 'close' | 'delete' | 'transfer', sessionId, targetDept? }
+  const [confirmLoading, setConfirmLoading] = useState(false);
+
+  const handleCloseSession = (sessionId) => {
+    if (!sessionId) return;
+    setConfirmAction({ type: 'close', sessionId });
+  };
+
+  const handleDeleteSession = (sessionId) => {
+    if (!sessionId) return;
+    setConfirmAction({ type: 'delete', sessionId });
+  };
+
+  const requestTransferSession = (sessionId, targetDept) => {
+    if (!sessionId || !targetDept) return;
+    setConfirmAction({ type: 'transfer', sessionId, targetDept });
+  };
+
+  const executeConfirmAction = async () => {
+    if (!confirmAction) return;
+    setConfirmLoading(true);
     try {
-      const closed = await sessionsApi.close(sessionId);
-      setSessions((prev) => prev.map((s) => (s.id === closed.id ? closed : s)));
-      showToast(`Đã đóng phiên hỗ trợ #${closed.id}`, 'info');
+      if (confirmAction.type === 'close') {
+        const closed = await sessionsApi.close(confirmAction.sessionId);
+        setSessions((prev) => prev.map((s) => (s.id === closed.id ? closed : s)));
+        showToast(`Đã đóng phiên hỗ trợ #${closed.id}`, 'info');
+      } else if (confirmAction.type === 'delete') {
+        await sessionsApi.remove(confirmAction.sessionId);
+        setSessions((prev) => prev.filter((s) => s.id !== confirmAction.sessionId));
+        setOpenTabIds((prev) => prev.filter((id) => id !== confirmAction.sessionId));
+        if (selectedId === confirmAction.sessionId) {
+          setSelectedId(null);
+        }
+        showToast(`Đã xóa phiên hỗ trợ #${confirmAction.sessionId}`, 'info');
+      } else if (confirmAction.type === 'transfer') {
+        await handleTransferSession(confirmAction.sessionId, confirmAction.targetDept);
+      }
+      setConfirmAction(null);
     } catch (err) {
-      showToast(err.message || 'Không thể đóng phiên chat', 'error');
+      showToast(
+        err.message || (confirmAction.type === 'delete' ? 'Không thể xóa phiên chat' : 'Không thể đóng phiên chat'),
+        'error'
+      );
+    } finally {
+      setConfirmLoading(false);
     }
   };
 
@@ -645,7 +684,7 @@ export default function AgentDashboardPage({ user, token, onUserUpdated, onLogou
             </div>
           )}
 
-          {/* Thanh tab phien chat (chi hien tren desktop) */}
+          {/* Thanh tab phien chat (an tren mobile vi da co nut Quay lai danh sach phien) */}
           {openTabIds.length > 0 && (
             <div className="hidden md:flex items-center gap-1 px-2 pt-2 bg-slate-100 border-b border-slate-200 overflow-x-auto">
               {openTabIds.map((tabId) => {
@@ -711,11 +750,11 @@ export default function AgentDashboardPage({ user, token, onUserUpdated, onLogou
           ) : (
             <>
               <div className="px-3 sm:px-4 py-2.5 sm:py-3 border-b border-slate-200 flex items-center justify-between gap-2 sm:gap-3 bg-white shadow-2xs z-10">
-                <div className="flex items-center gap-2 min-w-0">
+                <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
                   <button
                     type="button"
                     onClick={() => setMobileView('list')}
-                    className="md:hidden p-1.5 -ml-1 rounded-lg hover:bg-slate-100 text-slate-600 shrink-0"
+                    className="md:hidden p-1.5 -ml-1 rounded-lg hover:bg-slate-100 text-slate-600 transition shrink-0"
                     title="Quay lại danh sách phiên"
                     aria-label="Quay lại danh sách phiên"
                   >
@@ -728,8 +767,9 @@ export default function AgentDashboardPage({ user, token, onUserUpdated, onLogou
                     isOnline={activeSession.customerOnline}
                   />
                   <div className="min-w-0">
-                    <div className="flex items-center gap-1.5 flex-wrap">
+                    <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
                       <span className="font-semibold text-sm text-slate-900 truncate max-w-[150px] sm:max-w-none">
+                        <span className="hidden sm:inline">Khách hàng: </span>
                         {activeSession.customerName}
                       </span>
                       {renderDeptBadge(activeSession.department)}
@@ -821,18 +861,30 @@ export default function AgentDashboardPage({ user, token, onUserUpdated, onLogou
                           onChange={(e) => {
                             const val = e.target.value;
                             e.target.value = '';
-                            if (val) handleTransferSession(activeSession.id, val);
+                            if (val) requestTransferSession(activeSession.id, val);
                           }}
                           className="bg-transparent text-xs font-medium text-slate-700 focus:outline-none cursor-pointer"
                         >
                           <option value="" disabled>
                             Chuyển bộ phận...
                           </option>
-                          {DEPARTMENTS.filter((d) => d.code !== (activeSession.department || 'DEV')).map((d) => (
-                            <option key={d.code} value={d.code}>
-                              Chuyển sang {d.shortLabel} ({d.label})
-                            </option>
-                          ))}
+                          {DEPARTMENTS.filter((d) => {
+                            const currentDept = activeSession.department || 'DEV';
+                            // Phong PM va BA chi co 1 nhan vien co dinh -> khong cho chuyen cung bo phan
+                            if (d.code === currentDept && (d.code === 'PM' || d.code === 'BA')) {
+                              return false;
+                            }
+                            return true;
+                          }).map((d) => {
+                            const isSameDept = d.code === (activeSession.department || 'DEV');
+                            return (
+                              <option key={d.code} value={d.code}>
+                                {isSameDept
+                                  ? `Nhân viên khác cùng phòng ${d.shortLabel} (${d.label})`
+                                  : `Chuyển sang ${d.shortLabel} (${d.label})`}
+                              </option>
+                            );
+                          })}
                         </select>
                       </div>
                       <button
@@ -845,6 +897,15 @@ export default function AgentDashboardPage({ user, token, onUserUpdated, onLogou
                       </button>
                     </>
                   )}
+
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteSession(activeSession.id)}
+                    className="p-1.5 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-600 transition"
+                    title="Xóa vĩnh viễn phiên này"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
                 </div>
               </div>
 
@@ -858,18 +919,29 @@ export default function AgentDashboardPage({ user, token, onUserUpdated, onLogou
                     onChange={(e) => {
                       const val = e.target.value;
                       e.target.value = '';
-                      if (val) handleTransferSession(activeSession.id, val);
+                      if (val) requestTransferSession(activeSession.id, val);
                     }}
                     className="flex-1 bg-transparent text-xs font-medium text-slate-700 focus:outline-none"
                   >
                     <option value="" disabled>
                       Chuyển sang bộ phận khác...
                     </option>
-                    {DEPARTMENTS.filter((d) => d.code !== (activeSession.department || 'DEV')).map((d) => (
-                      <option key={d.code} value={d.code}>
-                        Chuyển sang {d.shortLabel} ({d.label})
-                      </option>
-                    ))}
+                    {DEPARTMENTS.filter((d) => {
+                      const currentDept = activeSession.department || 'DEV';
+                      if (d.code === currentDept && (d.code === 'PM' || d.code === 'BA')) {
+                        return false;
+                      }
+                      return true;
+                    }).map((d) => {
+                      const isSameDept = d.code === (activeSession.department || 'DEV');
+                      return (
+                        <option key={d.code} value={d.code}>
+                          {isSameDept
+                            ? `Nhân viên khác cùng phòng ${d.shortLabel} (${d.label})`
+                            : `Chuyển sang ${d.shortLabel} (${d.label})`}
+                        </option>
+                      );
+                    })}
                   </select>
                 </div>
               )}
@@ -984,6 +1056,34 @@ export default function AgentDashboardPage({ user, token, onUserUpdated, onLogou
         onClose={() => setShowProfile(false)}
         user={user}
         onUserUpdated={onUserUpdated}
+      />
+      <ConfirmDialog
+        open={Boolean(confirmAction)}
+        variant={confirmAction?.type === 'delete' ? 'danger' : 'warning'}
+        title={
+          confirmAction?.type === 'delete'
+            ? `Xóa vĩnh viễn phiên #${confirmAction.sessionId}?`
+            : confirmAction?.type === 'transfer'
+              ? `Chuyển phiên #${confirmAction.sessionId} sang ${getDepartmentInfo(confirmAction.targetDept)?.shortLabel || confirmAction.targetDept}?`
+              : `Đóng phiên hỗ trợ #${confirmAction?.sessionId}?`
+        }
+        description={
+          confirmAction?.type === 'delete'
+            ? 'Toàn bộ tin nhắn, ảnh và tệp đính kèm trong phiên này sẽ bị xóa sạch khỏi hệ thống và không thể khôi phục.'
+            : confirmAction?.type === 'transfer'
+              ? `Phiên hỗ trợ sẽ được bàn giao sang bộ phận ${getDepartmentInfo(confirmAction.targetDept)?.label || confirmAction.targetDept} theo cơ chế Round-Robin và rời khỏi danh sách của bạn.`
+              : 'Sau khi đóng phiên, hai bên sẽ không thể gửi thêm tin nhắn và khách hàng sẽ nhận được khung đánh giá chất lượng.'
+        }
+        confirmLabel={
+          confirmAction?.type === 'delete'
+            ? 'Xóa phiên'
+            : confirmAction?.type === 'transfer'
+              ? 'Xác nhận chuyển'
+              : 'Đóng phiên'
+        }
+        loading={confirmLoading}
+        onConfirm={executeConfirmAction}
+        onCancel={() => setConfirmAction(null)}
       />
     </div>
   );

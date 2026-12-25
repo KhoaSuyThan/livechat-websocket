@@ -18,17 +18,20 @@ public class JwtService
         _config = config;
     }
 
-    public string GenerateToken(User user)
+    public string GenerateToken(User user, string? sessionId = null)
     {
         var key = GetSigningKey();
         var creds = new SigningCredentials(key, SecurityAlgorithms.HmacSha256);
+        var sid = string.IsNullOrWhiteSpace(sessionId) ? Guid.NewGuid().ToString("N") : sessionId;
 
         var claims = new[]
         {
             new Claim(ClaimTypes.NameIdentifier, user.Id.ToString()),
             new Claim(ClaimTypes.Name, user.Username),
             new Claim("fullName", user.FullName),
-            new Claim(ClaimTypes.Role, user.Role)
+            new Claim(ClaimTypes.Role, user.Role),
+            // Ma phien dang nhap duy nhat (sid) de kiem soat 1 thiet bi / 1 tai khoan tai 1 thoi diem
+            new Claim("sid", sid)
         };
 
         var token = new JwtSecurityToken(

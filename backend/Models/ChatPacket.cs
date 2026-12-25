@@ -31,6 +31,7 @@ public static class PacketTypes
     public const string SessionAssigned = "SESSION_ASSIGNED";
     public const string SessionUpdated = "SESSION_UPDATED";
     public const string SessionClosed = "SESSION_CLOSED";
+    public const string SessionDeleted = "SESSION_DELETED";
     public const string SessionTransferred = "SESSION_TRANSFERRED";
     public const string QueueUpdated = "QUEUE_UPDATED";
     public const string NotificationNew = "NOTIFICATION_NEW";

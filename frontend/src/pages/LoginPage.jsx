@@ -2,7 +2,6 @@ import { useState } from 'react';
 import { MessageSquare, Eye, EyeOff, Phone, User } from 'lucide-react';
 import { authApi } from '../services/api';
 
-const DEFAULT_DEMO_PASSWORD = '12345678@Khoa';
 const EMAIL_REGEX = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 const PHONE_REGEX = /^\d{9,15}$/;
 
@@ -98,10 +97,11 @@ export default function LoginPage({ onLoginSuccess }) {
     setError('');
   };
 
-  const quickFillStaff = (u, p) => {
+  // Chi dien san ten dang nhap nhan vien, khong hien va khong tu dien mat khau
+  const quickFillStaff = (u) => {
     setRoleTab('staff');
     setUsername(u);
-    setPassword(p);
+    setPassword('');
     setError('');
   };
 
@@ -275,14 +275,14 @@ export default function LoginPage({ onLoginSuccess }) {
           ) : (
             <div>
               <p className="text-xs text-slate-500 mb-1.5 font-medium">
-                Đội ngũ nhân viên cố định (MK: <span className="font-mono text-slate-700">{DEFAULT_DEMO_PASSWORD}</span>):
+                Đội ngũ nhân viên cố định (1 PM · 1 BA · 3 Dev · 2 QA):
               </p>
               <div className="flex flex-wrap gap-1.5">
                 {FIXED_STAFF_ACCOUNTS.map((acc) => (
                   <button
                     key={acc.username}
                     type="button"
-                    onClick={() => quickFillStaff(acc.username, DEFAULT_DEMO_PASSWORD)}
+                    onClick={() => quickFillStaff(acc.username)}
                     className={`px-2.5 py-1 rounded-md text-xs font-medium border transition ${acc.cls}`}
                   >
                     {acc.label}

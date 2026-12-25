@@ -11,6 +11,7 @@ namespace LiveChat.Api.Services;
 public class WebSocketConnection
 {
     public string ConnectionId { get; } = Guid.NewGuid().ToString("N");
+    public string SessionId { get; init; } = string.Empty;
     public long UserId { get; init; }
     public string Role { get; init; } = string.Empty;
     public string FullName { get; set; } = string.Empty;
@@ -52,10 +53,11 @@ public class ConnectionManager
     private long _totalBytesSent;
     private long _totalRateLimitedPackets;
 
-    public WebSocketConnection AddConnection(long userId, string role, string fullName, string remoteIp, WebSocket socket)
+    public WebSocketConnection AddConnection(long userId, string role, string fullName, string remoteIp, WebSocket socket, string sessionId = "")
     {
         var conn = new WebSocketConnection
         {
+            SessionId = sessionId,
             UserId = userId,
             Role = role,
             FullName = fullName,
@@ -68,6 +70,79 @@ public class ConnectionManager
         var userBucket = _userConnections.GetOrAdd(userId, _ => new ConcurrentDictionary<string, WebSocketConnection>());
         userBucket[conn.ConnectionId] = conn;
         return conn;
+    }
+
+    /// <summary>
+    /// Kiem tra xem user co dang online o mot phien dang nhap (sid) khac hay khong
+    /// </summary>
+    public bool HasOtherSessionOnline(long userId, string currentSessionId)
+    {
+        if (!_userConnections.TryGetValue(userId, out var bucket) || bucket.IsEmpty)
+        {
+            return false;
+        }
+
+        return bucket.Values.Any(c =>
+            c.Socket.State == WebSocketState.Open &&
+            !string.Equals(c.SessionId, currentSessionId, StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// Thay the socket cu cua cung 1 phien dang nhap (khi F5/mo tab moi) de dam bao luon chi co 1 ket noi duy nhat
+    /// </summary>
+    public async Task ReplaceSameSessionConnectionsAsync(long userId, string currentSessionId, string keepConnectionId)
+    {
+        if (!_userConnections.TryGetValue(userId, out var bucket))
+        {
+            return;
+        }
+
+        var oldConns = bucket.Values
+            .Where(c => c.ConnectionId != keepConnectionId &&
+                        string.Equals(c.SessionId, currentSessionId, StringComparison.Ordinal))
+            .ToList();
+
+        foreach (var old in oldConns)
+        {
+            bucket.TryRemove(old.ConnectionId, out _);
+            try
+            {
+                if (old.Socket.State == WebSocketState.Open || old.Socket.State == WebSocketState.CloseReceived)
+                {
+                    await old.Socket.CloseAsync(WebSocketCloseStatus.NormalClosure, "REPLACED_BY_NEW_TAB", CancellationToken.None);
+                }
+            }
+            catch
+            {
+                // Bo qua neu socket cu da dong
+            }
+        }
+    }
+
+    /// <summary>
+    /// Dong toan bo ket noi WebSocket cua user ngay khi dang xuat de giai phong trang thai Online
+    /// </summary>
+    public async Task CloseAllUserConnectionsAsync(long userId, string reason = "LOGOUT")
+    {
+        if (!_userConnections.TryRemove(userId, out var bucket))
+        {
+            return;
+        }
+
+        foreach (var conn in bucket.Values)
+        {
+            try
+            {
+                if (conn.Socket.State == WebSocketState.Open || conn.Socket.State == WebSocketState.CloseReceived)
+                {
+                    await conn.Socket.CloseAsync(WebSocketCloseStatus.NormalClosure, reason, CancellationToken.None);
+                }
+            }
+            catch
+            {
+                // Bo qua loi dong socket
+            }
+        }
     }
 
     public void IncrementReceived() => Interlocked.Increment(ref _totalPacketsReceived);

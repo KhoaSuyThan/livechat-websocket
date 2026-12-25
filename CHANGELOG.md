@@ -15,6 +15,26 @@ Các cập nhật mới nhất luôn được đặt ở trên cùng.
 - **Hiển thị Video tràn viền giống Messenger:** Cập nhật `ChatMessageList.jsx` bỏ khung nền xanh và dòng tên tệp/dung lượng quanh tin nhắn video thuần, dùng `w-auto h-auto` giữ tỷ lệ video dọc/ngang, gắn `#t=0.001` để iOS Safari nạp frame đầu làm thumbnail, nút tải mờ góc trên phải và đặt giờ/trạng thái ở dưới khung video (màu `text-indigo-600` trên nền sáng).
 - **Thu hồi tin nhắn 2 chế độ giống Messenger:** Bổ sung bảng `message_hidden_for` (`MessageHiddenFor.cs`, `AppDbContext.cs`, `init.sql`, `Program.cs`), mở rộng gói `MSG_RECALL` với `scope` (`SELF` / `EVERYONE`) trong `ChatWebSocketHandler.cs` và lọc ẩn khi truy vấn lịch sử/preview (`SessionsController.cs`, `HandleSyncRequestAsync`). Cập nhật `wsClient.js`, `useLiveChat.js` và thêm hộp thoại chọn **Thu hồi với mọi người (Cả 2 bên)** / **Thu hồi ở phía bạn** trong `ChatMessageList.jsx` (hỗ trợ gỡ cả tin đối phương và tin đã thu hồi ở phía mình).
 
+## [2026-12-17] - Thiết kế giao diện Responsive cho Điện thoại (Mobile)
+- **Thanh trạng thái & Chuông thông báo (`ConnectionStatusBar.jsx`, `NotificationBell.jsx`):** Bổ sung nút Menu mở danh sách phiên trên mobile, thu gọn nhãn nút bằng icon gọn gàng cho màn hình nhỏ và căn giữa dropdown Chuông thông báo tránh tràn cạnh màn hình.
+- **Giao diện Khách hàng (`CustomerChatPage.jsx`):** Đổi `h-screen` sang `h-[100dvh]`, chuyển sidebar danh sách phiên thành Slide-over Drawer có nền mờ trên mobile (tự đóng khi chọn phiên), chuyển lưới phòng ban sang 1 cột trên mobile (`grid-cols-1 sm:grid-cols-2`).
+- **Giao diện Nhân viên (`AgentDashboardPage.jsx`):** Đổi `h-screen` sang `h-[100dvh]`, áp dụng bố cục Master-Detail trên mobile (hiện toàn màn hình danh sách phiên khi chưa chọn, hiện khung chat toàn màn hình kèm nút Quay lại `ArrowLeft` khi mở phiên).
+- **Panel phụ (`NetworkLogPanel.jsx`, `SessionMediaDrawer.jsx`):** Chuyển sang chế độ overlay toàn màn hình trên mobile kèm nút đóng `X`, giữ nguyên cột phải 320px trên Desktop.
+
+## [2026-12-17] - Cho phép chuyển giao phiên cho nhân viên khác cùng bộ phận (Dev/QA)
+- Cập nhật `RoundRobinAssignerService.cs` luôn loại trừ nhân viên hiện tại (`excludeAgentId`) khi chuyển giao và trả về `null` nếu phòng ban chỉ có 1 nhân viên (PM, BA).
+- Cập nhật `SessionsController.cs` bổ sung thông báo lỗi rõ ràng khi phòng ban chỉ có 1 người và tin nhắn hệ thống bàn giao trong cùng bộ phận.
+- Cập nhật menu `Chuyển bộ phận...` trong `AgentDashboardPage.jsx` cho phép chọn `Nhân viên khác cùng phòng Dev / QA` (ẩn tùy chọn cùng phòng với PM/BA).
+
+## [2026-12-17] - Thêm xác nhận chuyển bộ phận & ẩn mật khẩu tài khoản mẫu trên trang Đăng nhập
+- **Xác nhận chuyển bộ phận (`AgentDashboardPage.jsx`):** Khi nhân viên chọn bộ phận đích trong menu `Chuyển bộ phận...`, mở hộp thoại xác nhận `ConfirmDialog` trước khi bàn giao phiên.
+- **Ẩn mật khẩu tài khoản mẫu (`LoginPage.jsx`):** Xóa hiển thị mật khẩu mẫu và bỏ tự điền mật khẩu khi bấm các nút tài khoản mẫu (chỉ điền `username`) để tránh người ngoài quét QR đăng nhập nhầm vào tài khoản demo.
+
+## [2026-12-17] - Chặn đăng nhập trùng tài khoản, tự động bật/tắt Chatbot theo trạng thái nhân viên, xác nhận đóng phiên & xóa phiên
+- **Chặn đăng nhập trùng tài khoản (1 người / 1 thời điểm):** Gắn mã phiên đăng nhập (`sid`) vào JWT (`JwtService.cs`), chặn thiết bị thứ 2 đăng nhập (`409 Conflict`) khi tài khoản đang Online (`AuthController.cs`, `ConnectionManager.cs`, `ChatWebSocketHandler.cs`) và thêm `POST /api/auth/logout` giải phóng ngay WebSocket khi bấm Thoát (`App.jsx`).
+- **Tự động bật/tắt Chatbot theo trạng thái nhân viên:** Cập nhật `UpdateUserPresenceAsync` trong `ChatWebSocketHandler.cs` — riêng lần đầu vào phiên (nhân viên chưa gửi tin nào) vẫn giữ Chatbot bật tới khi nhân viên trả lời tin đầu tiên; sau đó nếu nhân viên chuyển Offline thì tự bật lại Chatbot hỗ trợ tạm và tự tắt khi nhân viên Online trở lại (kèm tin nhắn hệ thống & gói `SESSION_UPDATED`).
+- **Xác nhận đóng phiên & Xóa phiên hỗ trợ:** Bổ sung API `DELETE /api/sessions/{id}` xóa sạch dữ liệu liên quan và đồng bộ `SESSION_DELETED` real-time (`SessionsController.cs`, `useLiveChat.js`); tạo hộp thoại xác nhận `ConfirmDialog.jsx` gắn cho nút Kết thúc phiên và nút Xóa phiên trên cả `CustomerChatPage.jsx` lẫn `AgentDashboardPage.jsx`.
+
 ## [2026-12-16] - Tối ưu bố cục file Word kịch bản demo dễ đọc, bỏ kẻ khung bảng
 - Chỉnh sửa [KICH_BAN_DEMO_3_NGUOI.docx](KICH_BAN_DEMO_3_NGUOI.docx) sang định dạng văn bản tối giản (0 bảng lưới), tăng cỡ chữ `11pt` giãn dòng `1.25` trên khổ A4 lề `0.8 inch`, dùng gạch đầu dòng thao tác và đường gạch dọc mảnh bên trái cho lời thoại phân màu theo từng người (**Khoa**, **Nam**, **Huy**).
 
@@ -54,7 +74,7 @@ Các cập nhật mới nhất luôn được đặt ở trên cùng.
 - **Bảo mật WebSocket & API:** Giới hạn trần kích thước mỗi khung JSON WebSocket là `64 KB` (ảnh/tệp ≤ 5 MB vẫn upload qua REST API bình thường), giới hạn tin nhắn tối đa `2000` ký tự (`ChatWebSocketHandler.cs`, `ChatComposer.jsx`, `CustomerChatPage.jsx`), thêm HTTP Security Headers (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`) trong `Program.cs`, và thêm Rate Limiting chống brute-force theo IP (`15 req / phút`) trên `/api/auth/login` & `/api/auth/register`.
 - **Chống spam tốn quota Groq AI:** Giới hạn tối đa **10 lượt gọi Groq AI / phiên chat** (`ChatWebSocketHandler.cs`); khi hết lượt, Chatbot tự dừng gọi API và nhắc khách chọn phòng ban hoặc chờ nhân viên phụ trách.
 - **Ràng buộc mật khẩu mạnh & Username:** Bắt buộc mật khẩu ≥ 8 ký tự gồm ít nhất 1 chữ cái, 1 chữ số, 1 ký tự đặc biệt và `username` 3–30 ký tự không dấu/không khoảng trắng đồng bộ ở cả Backend (`ApiDtos.cs`) lẫn Frontend (`LoginPage.jsx`, `ProfileModal.jsx`).
-- **Mật khẩu mẫu chung mới:** Đổi mật khẩu toàn bộ tài khoản mẫu sang `12345678@Khoa` (tự động nâng cấp tài khoản cũ dùng `123456` khi khởi động `Program.cs`) và đồng bộ `LoginPage.jsx`, `scripts/ws_load_test.mjs`, `README.md`.
+- **Mật khẩu mẫu chung mới:** Nâng cấp mật khẩu toàn bộ tài khoản mẫu theo chuẩn mật khẩu mạnh (tự động nâng cấp tài khoản cũ khi khởi động `Program.cs`) và đồng bộ `LoginPage.jsx`, `scripts/ws_load_test.mjs`, `README.md`.
 
 ## [2026-12-16] - Nâng cấp tầng Mạng (RTT ms, Lưu lượng Bytes, Rate Limiting, Load Test) & Đồng bộ README
 - Mở rộng `ConnectionManager.cs` và `ChatWebSocketHandler.cs`: đo độ trễ khứ hồi **RTT (ms)** qua cặp gói `PING`/`PONG` (`sentAtMs`), đếm tổng và chi tiết từng socket **Bytes nhận/gửi** & **Packets nhận/gửi**, và bổ sung **Rate Limiting Sliding Window** chống flood gói `CHAT_MSG` (tối đa `10 tin / 5 giây` mỗi kết nối, trả gói `ERROR` mã `RATE_LIMITED`).
