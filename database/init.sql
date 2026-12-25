@@ -8,6 +8,8 @@ CREATE TABLE IF NOT EXISTS users (
     full_name VARCHAR(100) NOT NULL,
     role VARCHAR(20) NOT NULL CHECK (role IN ('CUSTOMER', 'AGENT')),
     department VARCHAR(20) CHECK (department IS NULL OR department IN ('DEV', 'BA', 'PM', 'QA')),
+    phone VARCHAR(20),
+    email VARCHAR(120),
     is_online BOOLEAN NOT NULL DEFAULT FALSE,
     avatar_data BYTEA,
     avatar_content_type VARCHAR(50),
@@ -23,6 +25,7 @@ CREATE TABLE IF NOT EXISTS chat_sessions (
     department VARCHAR(20) CHECK (department IS NULL OR department IN ('DEV', 'BA', 'PM', 'QA')),
     project_name VARCHAR(120),
     bot_active BOOLEAN NOT NULL DEFAULT TRUE,
+    queued_at TIMESTAMPTZ,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     closed_at TIMESTAMPTZ,
     rating SMALLINT CHECK (rating IS NULL OR (rating BETWEEN 1 AND 5)),
@@ -39,6 +42,7 @@ CREATE TABLE IF NOT EXISTS attachments (
     file_size BIGINT NOT NULL,
     is_image BOOLEAN NOT NULL DEFAULT FALSE,
     is_audio BOOLEAN NOT NULL DEFAULT FALSE,
+    is_video BOOLEAN NOT NULL DEFAULT FALSE,
     duration_seconds INT,
     data BYTEA NOT NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
@@ -50,7 +54,7 @@ CREATE TABLE IF NOT EXISTS messages (
     sender_id BIGINT NOT NULL REFERENCES users(id),
     client_msg_id VARCHAR(64),
     content TEXT NOT NULL,
-    msg_type VARCHAR(20) NOT NULL DEFAULT 'TEXT' CHECK (msg_type IN ('TEXT', 'SYSTEM', 'IMAGE', 'FILE', 'VOICE')),
+    msg_type VARCHAR(20) NOT NULL DEFAULT 'TEXT' CHECK (msg_type IN ('TEXT', 'SYSTEM', 'IMAGE', 'FILE', 'VOICE', 'VIDEO')),
     status VARCHAR(20) NOT NULL DEFAULT 'SENT' CHECK (status IN ('SENT', 'DELIVERED', 'READ')),
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     reply_to_msg_id BIGINT REFERENCES messages(id) ON DELETE SET NULL,
@@ -67,6 +71,14 @@ CREATE TABLE IF NOT EXISTS message_reactions (
     user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     emoji VARCHAR(16) NOT NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Bang luu tin nhan da bi thu hoi/go rieng o phia tung nguoi dung (kieu Messenger)
+CREATE TABLE IF NOT EXISTS message_hidden_for (
+    id BIGSERIAL PRIMARY KEY,
+    message_id BIGINT NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+    user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    hidden_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
 -- Bang luu cau tra loi mau cho Nhan vien (go nhanh bang phim tat '/')
@@ -103,6 +115,8 @@ CREATE TABLE IF NOT EXISTS customer_projects (
 
 -- Nang cap an toan cho Database da ton tai tu phien ban truoc
 ALTER TABLE users ADD COLUMN IF NOT EXISTS department VARCHAR(20);
+ALTER TABLE users ADD COLUMN IF NOT EXISTS phone VARCHAR(20);
+ALTER TABLE users ADD COLUMN IF NOT EXISTS email VARCHAR(120);
 ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_data BYTEA;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_content_type VARCHAR(50);
 ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_updated_at TIMESTAMPTZ;
@@ -111,6 +125,7 @@ ALTER TABLE chat_sessions ADD COLUMN IF NOT EXISTS department VARCHAR(20);
 ALTER TABLE chat_sessions ALTER COLUMN department DROP NOT NULL;
 ALTER TABLE chat_sessions ADD COLUMN IF NOT EXISTS project_name VARCHAR(120);
 ALTER TABLE chat_sessions ADD COLUMN IF NOT EXISTS bot_active BOOLEAN NOT NULL DEFAULT TRUE;
+ALTER TABLE chat_sessions ADD COLUMN IF NOT EXISTS queued_at TIMESTAMPTZ;
 ALTER TABLE chat_sessions ADD COLUMN IF NOT EXISTS rating SMALLINT;
 ALTER TABLE chat_sessions ADD COLUMN IF NOT EXISTS rating_comment TEXT;
 
@@ -118,6 +133,7 @@ ALTER TABLE messages ADD COLUMN IF NOT EXISTS reply_to_msg_id BIGINT REFERENCES 
 ALTER TABLE messages ADD COLUMN IF NOT EXISTS is_recalled BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE messages ADD COLUMN IF NOT EXISTS edited_at TIMESTAMPTZ;
 ALTER TABLE attachments ADD COLUMN IF NOT EXISTS is_audio BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE attachments ADD COLUMN IF NOT EXISTS is_video BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE attachments ADD COLUMN IF NOT EXISTS duration_seconds INT;
 ALTER TABLE messages ADD COLUMN IF NOT EXISTS attachment_id BIGINT REFERENCES attachments(id) ON DELETE SET NULL;
 ALTER TABLE messages ADD COLUMN IF NOT EXISTS is_pinned BOOLEAN NOT NULL DEFAULT FALSE;
@@ -141,7 +157,7 @@ BEGIN
         EXECUTE format('ALTER TABLE messages DROP CONSTRAINT %I', c_name);
     END LOOP;
     ALTER TABLE messages
-        ADD CONSTRAINT chk_messages_msg_type CHECK (msg_type IN ('TEXT', 'SYSTEM', 'IMAGE', 'FILE', 'VOICE'));
+        ADD CONSTRAINT chk_messages_msg_type CHECK (msg_type IN ('TEXT', 'SYSTEM', 'IMAGE', 'FILE', 'VOICE', 'VIDEO'));
 END $$;
 
 -- Cap nhat CHECK constraint cho department (ho tro them QA va cho phep NULL tren chat_sessions)
@@ -183,6 +199,12 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_messages_client_dedup
 CREATE UNIQUE INDEX IF NOT EXISTS idx_message_reactions_unique
     ON message_reactions(message_id, user_id);
 
+CREATE UNIQUE INDEX IF NOT EXISTS idx_message_hidden_for_unique
+    ON message_hidden_for(message_id, user_id);
+
+CREATE INDEX IF NOT EXISTS idx_message_hidden_for_user
+    ON message_hidden_for(user_id, message_id);
+
 CREATE INDEX IF NOT EXISTS idx_attachments_session_id
     ON attachments(session_id);
 
@@ -191,3 +213,11 @@ CREATE INDEX IF NOT EXISTS idx_notifications_user_created
 
 CREATE INDEX IF NOT EXISTS idx_customer_projects_customer_id
     ON customer_projects(customer_id);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_users_phone_unique
+    ON users(phone)
+    WHERE phone IS NOT NULL;
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email_unique
+    ON users(email)
+    WHERE email IS NOT NULL;

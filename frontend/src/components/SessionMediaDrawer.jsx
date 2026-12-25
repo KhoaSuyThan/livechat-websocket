@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Download, ExternalLink, FileText, Image as ImageIcon, Link2, Mic, X } from 'lucide-react';
+import { Download, ExternalLink, FileText, Film, Image as ImageIcon, Link2, Mic, X } from 'lucide-react';
 import { attachmentsApi } from '../services/api';
 import VoiceMessagePlayer from './VoiceMessagePlayer';
 
@@ -24,8 +24,9 @@ export default function SessionMediaDrawer({
 }) {
   const [tab, setTab] = useState('IMAGE');
 
-  const { images, files, voices, links } = useMemo(() => {
+  const { images, videos, files, voices, links } = useMemo(() => {
     const imgs = [];
+    const vids = [];
     const fls = [];
     const vcs = [];
     const lnks = [];
@@ -34,6 +35,8 @@ export default function SessionMediaDrawer({
       if (!m.id || m.isRecalled || m.msgType === 'SYSTEM') continue;
       if (m.msgType === 'IMAGE' && m.attachment) {
         imgs.push({ msg: m, att: m.attachment });
+      } else if (m.msgType === 'VIDEO' && m.attachment) {
+        vids.push({ msg: m, att: m.attachment });
       } else if (m.msgType === 'FILE' && m.attachment) {
         fls.push({ msg: m, att: m.attachment });
       } else if (m.msgType === 'VOICE' && m.attachment) {
@@ -52,6 +55,7 @@ export default function SessionMediaDrawer({
 
     return {
       images: imgs.reverse(),
+      videos: vids.reverse(),
       files: fls.reverse(),
       voices: vcs.reverse(),
       links: lnks.reverse()
@@ -62,6 +66,7 @@ export default function SessionMediaDrawer({
 
   const tabs = [
     { id: 'IMAGE', label: 'Ảnh', count: images.length, Icon: ImageIcon },
+    { id: 'VIDEO', label: 'Video', count: videos.length, Icon: Film },
     { id: 'FILE', label: 'Tệp', count: files.length, Icon: FileText },
     { id: 'VOICE', label: 'Thoại', count: voices.length, Icon: Mic },
     { id: 'LINK', label: 'Link', count: links.length, Icon: Link2 }
@@ -82,7 +87,7 @@ export default function SessionMediaDrawer({
         </button>
       </div>
 
-      <div className="grid grid-cols-4 gap-1 p-2 border-b border-slate-200 bg-slate-50">
+      <div className="grid grid-cols-5 gap-1 p-2 border-b border-slate-200 bg-slate-50">
         {tabs.map(({ id, label, count, Icon }) => (
           <button
             key={id}
@@ -122,6 +127,49 @@ export default function SessionMediaDrawer({
                     className="w-full h-full object-cover"
                   />
                 </button>
+              ))}
+            </div>
+          )
+        )}
+
+        {tab === 'VIDEO' && (
+          videos.length === 0 ? (
+            <div className="text-xs text-slate-400 text-center py-8">Chưa có video nào.</div>
+          ) : (
+            <div className="space-y-3">
+              {videos.map(({ msg, att }) => (
+                <div
+                  key={`${msg.id}-${att.id}`}
+                  className="p-2 rounded-xl border border-slate-200 bg-slate-50 space-y-1.5"
+                >
+                  <video
+                    controls
+                    playsInline
+                    preload="metadata"
+                    src={attachmentsApi.getAuthorizedUrl(att.url, false)}
+                    className="w-full max-h-48 rounded-lg bg-black"
+                  />
+                  <div className="flex items-center justify-between gap-2 text-[11px] text-slate-600">
+                    <span className="truncate font-medium">{att.fileName}</span>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => onJumpToMessage?.(msg.id)}
+                        className="text-indigo-600 hover:underline"
+                      >
+                        Xem tin
+                      </button>
+                      <a
+                        href={attachmentsApi.getAuthorizedUrl(att.url, true)}
+                        download={att.fileName}
+                        className="text-slate-600 hover:text-indigo-600"
+                        title="Tải xuống"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                      </a>
+                    </div>
+                  </div>
+                </div>
               ))}
             </div>
           )

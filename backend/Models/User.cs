@@ -37,6 +37,14 @@ public class User
     [Column("department")]
     public string? Department { get; set; }
 
+    [MaxLength(20)]
+    [Column("phone")]
+    public string? Phone { get; set; }
+
+    [MaxLength(120)]
+    [Column("email")]
+    public string? Email { get; set; }
+
     [Column("is_online")]
     public bool IsOnline { get; set; } = false;
 

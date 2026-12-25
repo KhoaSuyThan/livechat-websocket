@@ -28,6 +28,7 @@ builder.Services.AddSingleton<JwtService>();
 builder.Services.AddSingleton<ConnectionManager>();
 builder.Services.AddSingleton<RoundRobinAssignerService>();
 builder.Services.AddSingleton<AutoReplyBotService>();
+builder.Services.AddSingleton<SessionQueueService>();
 builder.Services.AddSingleton<ChatWebSocketHandler>();
 builder.Services.AddHostedService<HeartbeatMonitorService>();
 
@@ -185,6 +186,8 @@ static async Task InitializeDatabaseAsync(IServiceProvider services)
                     full_name VARCHAR(100) NOT NULL,
                     role VARCHAR(20) NOT NULL CHECK (role IN ('CUSTOMER', 'AGENT')),
                     department VARCHAR(20) CHECK (department IS NULL OR department IN ('DEV', 'BA', 'PM', 'QA')),
+                    phone VARCHAR(20),
+                    email VARCHAR(120),
                     is_online BOOLEAN NOT NULL DEFAULT FALSE,
                     avatar_data BYTEA,
                     avatar_content_type VARCHAR(50),
@@ -200,6 +203,7 @@ static async Task InitializeDatabaseAsync(IServiceProvider services)
                     department VARCHAR(20) CHECK (department IS NULL OR department IN ('DEV', 'BA', 'PM', 'QA')),
                     project_name VARCHAR(120),
                     bot_active BOOLEAN NOT NULL DEFAULT TRUE,
+                    queued_at TIMESTAMPTZ,
                     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
                     closed_at TIMESTAMPTZ,
                     rating SMALLINT CHECK (rating IS NULL OR (rating BETWEEN 1 AND 5)),
@@ -215,6 +219,7 @@ static async Task InitializeDatabaseAsync(IServiceProvider services)
                     file_size BIGINT NOT NULL,
                     is_image BOOLEAN NOT NULL DEFAULT FALSE,
                     is_audio BOOLEAN NOT NULL DEFAULT FALSE,
+                    is_video BOOLEAN NOT NULL DEFAULT FALSE,
                     duration_seconds INT,
                     data BYTEA NOT NULL,
                     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
@@ -226,7 +231,7 @@ static async Task InitializeDatabaseAsync(IServiceProvider services)
                     sender_id BIGINT NOT NULL REFERENCES users(id),
                     client_msg_id VARCHAR(64),
                     content TEXT NOT NULL,
-                    msg_type VARCHAR(20) NOT NULL DEFAULT 'TEXT' CHECK (msg_type IN ('TEXT', 'SYSTEM', 'IMAGE', 'FILE', 'VOICE')),
+                    msg_type VARCHAR(20) NOT NULL DEFAULT 'TEXT' CHECK (msg_type IN ('TEXT', 'SYSTEM', 'IMAGE', 'FILE', 'VOICE', 'VIDEO')),
                     status VARCHAR(20) NOT NULL DEFAULT 'SENT' CHECK (status IN ('SENT', 'DELIVERED', 'READ')),
                     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
                     reply_to_msg_id BIGINT REFERENCES messages(id) ON DELETE SET NULL,
@@ -242,6 +247,13 @@ static async Task InitializeDatabaseAsync(IServiceProvider services)
                     user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
                     emoji VARCHAR(16) NOT NULL,
                     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                );
+
+                CREATE TABLE IF NOT EXISTS message_hidden_for (
+                    id BIGSERIAL PRIMARY KEY,
+                    message_id BIGINT NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+                    user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    hidden_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
                 );
 
                 CREATE TABLE IF NOT EXISTS quick_replies (
@@ -274,6 +286,8 @@ static async Task InitializeDatabaseAsync(IServiceProvider services)
                 );
 
                 ALTER TABLE users ADD COLUMN IF NOT EXISTS department VARCHAR(20);
+                ALTER TABLE users ADD COLUMN IF NOT EXISTS phone VARCHAR(20);
+                ALTER TABLE users ADD COLUMN IF NOT EXISTS email VARCHAR(120);
                 ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_data BYTEA;
                 ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_content_type VARCHAR(50);
                 ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_updated_at TIMESTAMPTZ;
@@ -282,6 +296,7 @@ static async Task InitializeDatabaseAsync(IServiceProvider services)
                 ALTER TABLE chat_sessions ALTER COLUMN department DROP NOT NULL;
                 ALTER TABLE chat_sessions ADD COLUMN IF NOT EXISTS project_name VARCHAR(120);
                 ALTER TABLE chat_sessions ADD COLUMN IF NOT EXISTS bot_active BOOLEAN NOT NULL DEFAULT TRUE;
+                ALTER TABLE chat_sessions ADD COLUMN IF NOT EXISTS queued_at TIMESTAMPTZ;
                 ALTER TABLE chat_sessions ADD COLUMN IF NOT EXISTS rating SMALLINT;
                 ALTER TABLE chat_sessions ADD COLUMN IF NOT EXISTS rating_comment TEXT;
 
@@ -289,6 +304,7 @@ static async Task InitializeDatabaseAsync(IServiceProvider services)
                 ALTER TABLE messages ADD COLUMN IF NOT EXISTS is_recalled BOOLEAN NOT NULL DEFAULT FALSE;
                 ALTER TABLE messages ADD COLUMN IF NOT EXISTS edited_at TIMESTAMPTZ;
                 ALTER TABLE attachments ADD COLUMN IF NOT EXISTS is_audio BOOLEAN NOT NULL DEFAULT FALSE;
+                ALTER TABLE attachments ADD COLUMN IF NOT EXISTS is_video BOOLEAN NOT NULL DEFAULT FALSE;
                 ALTER TABLE attachments ADD COLUMN IF NOT EXISTS duration_seconds INT;
                 ALTER TABLE messages ADD COLUMN IF NOT EXISTS attachment_id BIGINT REFERENCES attachments(id) ON DELETE SET NULL;
                 ALTER TABLE messages ADD COLUMN IF NOT EXISTS is_pinned BOOLEAN NOT NULL DEFAULT FALSE;
@@ -310,7 +326,7 @@ static async Task InitializeDatabaseAsync(IServiceProvider services)
                         EXECUTE format('ALTER TABLE messages DROP CONSTRAINT %I', c_name);
                     END LOOP;
                     ALTER TABLE messages
-                        ADD CONSTRAINT chk_messages_msg_type CHECK (msg_type IN ('TEXT', 'SYSTEM', 'IMAGE', 'FILE', 'VOICE'));
+                        ADD CONSTRAINT chk_messages_msg_type CHECK (msg_type IN ('TEXT', 'SYSTEM', 'IMAGE', 'FILE', 'VOICE', 'VIDEO'));
 
                     FOR c_name IN
                         SELECT conname FROM pg_constraint
@@ -341,66 +357,102 @@ static async Task InitializeDatabaseAsync(IServiceProvider services)
                     WHERE client_msg_id IS NOT NULL;
                 CREATE UNIQUE INDEX IF NOT EXISTS idx_message_reactions_unique
                     ON message_reactions(message_id, user_id);
+                CREATE UNIQUE INDEX IF NOT EXISTS idx_message_hidden_for_unique
+                    ON message_hidden_for(message_id, user_id);
+                CREATE INDEX IF NOT EXISTS idx_message_hidden_for_user
+                    ON message_hidden_for(user_id, message_id);
                 CREATE INDEX IF NOT EXISTS idx_attachments_session_id
                     ON attachments(session_id);
                 CREATE INDEX IF NOT EXISTS idx_notifications_user_created
                     ON notifications(user_id, is_read, created_at DESC);
                 CREATE INDEX IF NOT EXISTS idx_customer_projects_customer_id
                     ON customer_projects(customer_id);
+                CREATE UNIQUE INDEX IF NOT EXISTS idx_users_phone_unique
+                    ON users(phone)
+                    WHERE phone IS NOT NULL;
+                CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email_unique
+                    ON users(email)
+                    WHERE email IS NOT NULL;
             ");
 
             // Reset trang thai online ve false moi khi server khoi dong lai
             await db.Users.ExecuteUpdateAsync(s => s.SetProperty(u => u.IsOnline, false));
 
-            // Seed co dinh 7 nhan vien IT Outsource (1 PM, 1 BA, 3 Dev, 2 QA) + 1 khach hang mau
-            var seedUsers = new List<(string Username, string FullName, string Role, string? Department)>
+            // Seed co dinh 7 nhan vien IT Outsource (1 PM, 1 BA, 3 Dev, 2 QA) + 2 khach hang mau
+            var seedUsers = new List<(string Username, string FullName, string Role, string? Department, string? Phone, string? Email)>
             {
-                ("pm1", "PM Hoàng Nam", UserRoles.Agent, SupportDepartments.Pm),
-                ("ba1", "BA Thu Trang", UserRoles.Agent, SupportDepartments.Ba),
-                ("dev1", "Dev Minh Quân", UserRoles.Agent, SupportDepartments.Dev),
-                ("dev2", "Dev Gia Huy", UserRoles.Agent, SupportDepartments.Dev),
-                ("dev3", "Dev Khánh Linh", UserRoles.Agent, SupportDepartments.Dev),
-                ("qa1", "QA Ngọc Ánh", UserRoles.Agent, SupportDepartments.Qa),
-                ("qa2", "QA Đức Anh", UserRoles.Agent, SupportDepartments.Qa),
-                ("customer1", "Khách hàng Thanh Tùng", UserRoles.Customer, null),
-                ("customer2", "Khách hàng Minh Anh", UserRoles.Customer, null)
+                ("pm1", "PM Hoàng Nam", UserRoles.Agent, SupportDepartments.Pm, null, null),
+                ("ba1", "BA Thu Trang", UserRoles.Agent, SupportDepartments.Ba, null, null),
+                ("dev1", "Dev Minh Quân", UserRoles.Agent, SupportDepartments.Dev, null, null),
+                ("dev2", "Dev Gia Huy", UserRoles.Agent, SupportDepartments.Dev, null, null),
+                ("dev3", "Dev Khánh Linh", UserRoles.Agent, SupportDepartments.Dev, null, null),
+                ("qa1", "QA Ngọc Ánh", UserRoles.Agent, SupportDepartments.Qa, null, null),
+                ("qa2", "QA Đức Anh", UserRoles.Agent, SupportDepartments.Qa, null, null),
+                ("customer1", "Khách hàng Thanh Tùng", UserRoles.Customer, null, "0901234567", "thanhtung@gmail.com"),
+                ("customer2", "Khách hàng Minh Anh", UserRoles.Customer, null, "0909876543", "minhanh@gmail.com")
             };
 
             const string defaultSeedPassword = "12345678@Khoa";
             var existingUsers = await db.Users.ToListAsync();
             var existingByUsername = existingUsers.ToDictionary(u => u.Username, StringComparer.OrdinalIgnoreCase);
+            var usedPhones = new HashSet<string>(
+                existingUsers.Where(u => !string.IsNullOrWhiteSpace(u.Phone)).Select(u => u.Phone!),
+                StringComparer.OrdinalIgnoreCase);
+            var usedEmails = new HashSet<string>(
+                existingUsers.Where(u => !string.IsNullOrWhiteSpace(u.Email)).Select(u => u.Email!),
+                StringComparer.OrdinalIgnoreCase);
             var addedUsers = new List<User>();
-            var upgradedPasswordCount = 0;
+            var updatedSeedCount = 0;
 
             foreach (var su in seedUsers)
             {
                 if (!existingByUsername.TryGetValue(su.Username, out var existingUser))
                 {
+                    var phoneToSet = su.Phone != null && usedPhones.Add(su.Phone) ? su.Phone : null;
+                    var emailToSet = su.Email != null && usedEmails.Add(su.Email) ? su.Email : null;
                     addedUsers.Add(new User
                     {
                         Username = su.Username,
                         PasswordHash = BCrypt.Net.BCrypt.HashPassword(defaultSeedPassword),
                         FullName = su.FullName,
                         Role = su.Role,
-                        Department = su.Department
+                        Department = su.Department,
+                        Phone = phoneToSet,
+                        Email = emailToSet
                     });
                 }
-                else if (BCrypt.Net.BCrypt.Verify("123456", existingUser.PasswordHash))
+                else
                 {
-                    // Tu dong nang cap mat khau mau cu (123456) len mat khau manh moi (12345678@Khoa)
-                    existingUser.PasswordHash = BCrypt.Net.BCrypt.HashPassword(defaultSeedPassword);
-                    upgradedPasswordCount++;
+                    var modified = false;
+                    if (BCrypt.Net.BCrypt.Verify("123456", existingUser.PasswordHash))
+                    {
+                        // Tu dong nang cap mat khau mau cu (123456) len mat khau manh moi (12345678@Khoa)
+                        existingUser.PasswordHash = BCrypt.Net.BCrypt.HashPassword(defaultSeedPassword);
+                        modified = true;
+                    }
+                    // Gan SDT/Email mau cho 2 tai khoan khach demo neu chua co (tranh trung du lieu hien co)
+                    if (string.IsNullOrWhiteSpace(existingUser.Phone) && su.Phone != null && usedPhones.Add(su.Phone))
+                    {
+                        existingUser.Phone = su.Phone;
+                        modified = true;
+                    }
+                    if (string.IsNullOrWhiteSpace(existingUser.Email) && su.Email != null && usedEmails.Add(su.Email))
+                    {
+                        existingUser.Email = su.Email;
+                        modified = true;
+                    }
+                    if (modified) updatedSeedCount++;
                 }
             }
 
-            if (addedUsers.Count > 0 || upgradedPasswordCount > 0)
+            if (addedUsers.Count > 0 || updatedSeedCount > 0)
             {
                 if (addedUsers.Count > 0) db.Users.AddRange(addedUsers);
                 await db.SaveChangesAsync();
                 logger.LogInformation(
-                    "Seeded {Added} default users and upgraded {Upgraded} legacy seed passwords.",
+                    "Seeded {Added} default users and updated {Updated} existing seed users.",
                     addedUsers.Count,
-                    upgradedPasswordCount);
+                    updatedSeedCount);
             }
 
             // Dam bao cac tai khoan nhan vien cu (agent1/agent2) deu co bo phan mac dinh

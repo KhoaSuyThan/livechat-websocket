@@ -7,16 +7,17 @@ export default function NetworkLogPanel({ logs, onClose }) {
   return (
     <aside className="fixed inset-0 z-40 w-full md:static md:inset-auto md:w-80 bg-slate-900 text-slate-100 border-l border-slate-800 flex flex-col shrink-0">
       <div className="px-3 py-2.5 border-b border-slate-800 flex items-center justify-between gap-2">
-        <span className="text-xs font-semibold uppercase tracking-wider text-slate-300">
+        <span className="text-xs font-semibold uppercase tracking-wider text-slate-300 truncate">
           Network Packet Log (WebSocket)
         </span>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 shrink-0">
           <span className="text-[11px] text-slate-400">{logs.length} gói</span>
           {onClose && (
             <button
               type="button"
               onClick={onClose}
-              className="md:hidden p-1 rounded-lg hover:bg-slate-800 text-slate-300"
+              className="md:hidden p-1 rounded-lg hover:bg-slate-800 text-slate-300 hover:text-white"
+              title="Đóng log gói tin"
               aria-label="Đóng bảng log"
             >
               <X className="w-4 h-4" />
