@@ -26,6 +26,7 @@ function formatPreviewText(msg) {
   if (msg.msgType === 'IMAGE') return msg.content ? `[Hình ảnh] ${msg.content}` : '[Hình ảnh]';
   if (msg.msgType === 'FILE') return msg.content ? `[Tệp] ${msg.content}` : '[Tệp đính kèm]';
   if (msg.msgType === 'VOICE') return '[Tin nhắn thoại]';
+  if (msg.msgType === 'VIDEO') return msg.content ? `[Video] ${msg.content}` : '[Video]';
   return msg.content;
 }
 
@@ -288,35 +289,70 @@ export function useLiveChat(user, token, onSelfProfileUpdated) {
           }
 
           case 'MSG_RECALL': {
-            const { sessionId, messageId } = packet.payload || {};
+            const { sessionId, messageId, scope = 'EVERYONE' } = packet.payload || {};
             if (!sessionId || !messageId) return;
+
+            if (scope === 'SELF') {
+              setMessagesBySession((prev) => {
+                const list = prev[sessionId];
+                if (!list) return prev;
+                const filtered = list.filter((m) => m.id !== messageId);
+                const latest = filtered.length > 0 ? filtered[filtered.length - 1] : null;
+                setSessions((prevSessions) =>
+                  prevSessions.map((s) =>
+                    s.id === sessionId
+                      ? {
+                          ...s,
+                          lastMessage: latest ? formatPreviewText(latest) : null,
+                          lastMessageAt: latest ? latest.createdAt : s.createdAt
+                        }
+                      : s
+                  )
+                );
+                return {
+                  ...prev,
+                  [sessionId]: filtered
+                };
+              });
+              break;
+            }
+
             setMessagesBySession((prev) => {
               const list = prev[sessionId];
               if (!list) return prev;
+              const updated = list.map((m) => {
+                if (m.id === messageId) {
+                  return {
+                    ...m,
+                    isRecalled: true,
+                    isPinned: false,
+                    content: '',
+                    attachment: null
+                  };
+                }
+                if (m.replyTo && m.replyTo.id === messageId) {
+                  return {
+                    ...m,
+                    replyTo: {
+                      ...m.replyTo,
+                      isRecalled: true,
+                      content: 'Tin nhắn đã được thu hồi'
+                    }
+                  };
+                }
+                return m;
+              });
+              const lastMsg = updated.length > 0 ? updated[updated.length - 1] : null;
+              if (lastMsg && lastMsg.id === messageId) {
+                setSessions((prevSessions) =>
+                  prevSessions.map((s) =>
+                    s.id === sessionId ? { ...s, lastMessage: 'Tin nhắn đã được thu hồi' } : s
+                  )
+                );
+              }
               return {
                 ...prev,
-                [sessionId]: list.map((m) => {
-                  if (m.id === messageId) {
-                    return {
-                      ...m,
-                      isRecalled: true,
-                      isPinned: false,
-                      content: '',
-                      attachment: null
-                    };
-                  }
-                  if (m.replyTo && m.replyTo.id === messageId) {
-                    return {
-                      ...m,
-                      replyTo: {
-                        ...m.replyTo,
-                        isRecalled: true,
-                        content: 'Tin nhắn đã được thu hồi'
-                      }
-                    };
-                  }
-                  return m;
-                })
+                [sessionId]: updated
               };
             });
             break;
@@ -494,7 +530,7 @@ export function useLiveChat(user, token, onSelfProfileUpdated) {
 
             if (updatedSession) {
               setSessions((prev) => {
-                // Neu la AGENT va phien vua chuyen sang nguoi khac -> go khoi danh sach phien cua minh
+                // Neu la AGENT va phien vua chuyen/giao cho nguoi khac -> go khoi danh sach phien cua minh
                 if (
                   userRef.current?.role === 'AGENT' &&
                   updatedSession.agentId &&
@@ -541,13 +577,26 @@ export function useLiveChat(user, token, onSelfProfileUpdated) {
                 )
               );
             }
-            if (payload.systemMessage) {
-              const sysMsg = payload.systemMessage;
+            const extras = [payload.systemMessage, payload.botMessage].filter(Boolean);
+            if (extras.length > 0) {
+              const sid = extras[0].sessionId;
               setMessagesBySession((prev) => ({
                 ...prev,
-                [sysMsg.sessionId]: mergeSessionMessages(prev[sysMsg.sessionId], [sysMsg], [])
+                [sid]: mergeSessionMessages(prev[sid], extras, [])
               }));
             }
+            break;
+          }
+
+          case 'QUEUE_UPDATED': {
+            const positions = packet.payload?.positions || [];
+            if (positions.length === 0) break;
+            const posMap = new Map(positions.map((p) => [p.sessionId, p.queuePosition]));
+            setSessions((prev) =>
+              prev.map((s) =>
+                posMap.has(s.id) ? { ...s, queuePosition: posMap.get(s.id) } : s
+              )
+            );
             break;
           }
 
@@ -742,8 +791,8 @@ export function useLiveChat(user, token, onSelfProfileUpdated) {
     }));
   }, []);
 
-  const recallMessage = useCallback((sessionId, messageId) => {
-    wsClientRef.current?.sendRecallMessage(sessionId, messageId);
+  const recallMessage = useCallback((sessionId, messageId, scope = 'EVERYONE') => {
+    wsClientRef.current?.sendRecallMessage(sessionId, messageId, scope);
   }, []);
 
   const editMessage = useCallback((sessionId, messageId, content) => {

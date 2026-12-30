@@ -35,6 +35,9 @@ public class ChatSession
     [Column("bot_active")]
     public bool BotActive { get; set; } = true;
 
+    [Column("queued_at")]
+    public DateTime? QueuedAt { get; set; }
+
     [Column("created_at")]
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 

@@ -15,6 +15,11 @@ public record LoginRequest(
     [Required] string Password
 );
 
+public record CustomerEnterRequest(
+    [Required, MaxLength(120)] string Contact,
+    [MaxLength(100)] string? DisplayName = null
+);
+
 public record UserDto(
     long Id,
     string Username,
@@ -23,7 +28,9 @@ public record UserDto(
     bool IsOnline,
     string? AvatarUrl = null,
     DateTime? CreatedAt = null,
-    string? Department = null
+    string? Department = null,
+    string? Phone = null,
+    string? Email = null
 );
 
 public record UpdateProfileRequest(
@@ -100,7 +107,8 @@ public record AttachmentDto(
     bool IsImage,
     string Url,
     bool IsAudio = false,
-    int? DurationSeconds = null
+    int? DurationSeconds = null,
+    bool IsVideo = false
 );
 
 public record ReactionDto(
@@ -144,7 +152,9 @@ public record SessionDto(
     string? AgentAvatarUrl = null,
     string? Department = null,
     string? ProjectName = null,
-    bool BotActive = true
+    bool BotActive = true,
+    int? QueuePosition = null,
+    DateTime? QueuedAt = null
 );
 
 public record MessageDto(

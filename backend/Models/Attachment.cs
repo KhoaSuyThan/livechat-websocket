@@ -38,6 +38,9 @@ public class Attachment
     [Column("is_audio")]
     public bool IsAudio { get; set; }
 
+    [Column("is_video")]
+    public bool IsVideo { get; set; }
+
     [Column("duration_seconds")]
     public int? DurationSeconds { get; set; }
 

@@ -11,6 +11,7 @@ import {
   Reply,
   Pencil,
   FileText,
+  Film,
   Settings
 } from 'lucide-react';
 import { attachmentsApi } from '../services/api';
@@ -25,9 +26,17 @@ const EMOJI_LIST = [
 ];
 
 const IMAGE_EXT_REGEX = /\.(png|jpe?g|jfif|gif|webp|bmp|avif)$/i;
+const VIDEO_EXT_REGEX = /\.(mp4|mov|m4v|3gp|webm)$/i;
+const MAX_REGULAR_FILE_BYTES = 10 * 1024 * 1024; // 10 MB
+const MAX_VIDEO_FILE_BYTES = 25 * 1024 * 1024;   // 25 MB
 
 function isImageFile(file) {
   return Boolean(file?.type?.startsWith('image/') || IMAGE_EXT_REGEX.test(file?.name || ''));
+}
+
+function isVideoFile(file) {
+  if (isImageFile(file)) return false;
+  return Boolean(file?.type?.startsWith('video/') || VIDEO_EXT_REGEX.test(file?.name || ''));
 }
 
 function formatFileSize(bytes) {
@@ -162,15 +171,19 @@ export default function ChatComposer({
 
     const validItems = [];
     for (const f of incoming) {
-      if (f.size > 5 * 1024 * 1024) {
-        setError(`Tệp "${f.name}" vượt quá giới hạn 5 MB.`);
+      const img = isImageFile(f);
+      const vid = isVideoFile(f);
+      const limitBytes = vid ? MAX_VIDEO_FILE_BYTES : MAX_REGULAR_FILE_BYTES;
+      const limitLabel = vid ? '25 MB' : '10 MB';
+      if (f.size > limitBytes) {
+        setError(`Tệp "${f.name}" vượt quá giới hạn ${limitLabel}.`);
         continue;
       }
-      const img = isImageFile(f);
       validItems.push({
         id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
         file: f,
         isImage: img,
+        isVideo: vid,
         previewUrl: img ? URL.createObjectURL(f) : ''
       });
     }
@@ -257,7 +270,9 @@ export default function ChatComposer({
       content:
         replyingTo.msgType === 'VOICE'
           ? '[Tin nhắn thoại]'
-          : replyingTo.content,
+          : replyingTo.msgType === 'VIDEO'
+            ? `[Video] ${replyingTo.content || ''}`.trim()
+            : replyingTo.content,
       msgType: replyingTo.msgType,
       isRecalled: replyingTo.isRecalled
     };
@@ -386,7 +401,7 @@ export default function ChatComposer({
         for (let i = 0; i < pendingFiles.length; i++) {
           const item = pendingFiles[i];
           const att = await attachmentsApi.upload(session.id, item.file);
-          const msgType = att.isImage ? 'IMAGE' : att.isAudio ? 'VOICE' : 'FILE';
+          const msgType = att.isImage ? 'IMAGE' : att.isVideo ? 'VIDEO' : att.isAudio ? 'VOICE' : 'FILE';
           const contentText = i === 0 && caption ? caption : att.fileName;
           onSendMessage(session.id, contentText, {
             msgType,
@@ -445,7 +460,9 @@ export default function ChatComposer({
                       ? `[Tệp] ${replyingTo.content}`
                       : replyingTo.msgType === 'VOICE'
                         ? '[Tin nhắn thoại]'
-                        : replyingTo.content}
+                        : replyingTo.msgType === 'VIDEO'
+                          ? `[Video] ${replyingTo.content || ''}`.trim()
+                          : replyingTo.content}
               </div>
             </div>
           </div>
@@ -474,6 +491,10 @@ export default function ChatComposer({
                   alt={item.file.name}
                   className="w-10 h-10 rounded-lg object-cover border border-slate-200 shrink-0"
                 />
+              ) : item.isVideo ? (
+                <div className="w-9 h-9 rounded-lg bg-violet-100 text-violet-600 flex items-center justify-center shrink-0">
+                  <Film className="w-4 h-4" />
+                </div>
               ) : (
                 <div className="w-9 h-9 rounded-lg bg-indigo-100 text-indigo-600 flex items-center justify-center shrink-0">
                   <FileText className="w-4 h-4" />
@@ -617,14 +638,17 @@ export default function ChatComposer({
           </div>
         </div>
       ) : (
-        /* Thanh nhap lieu chinh (doi mau dong bo theo anh nen khung chat) */
-        <form onSubmit={handleSubmit} className={`p-2.5 flex items-end gap-1.5 border-t transition-colors ${wallpaper?.composerCls || 'bg-white border-slate-200'}`}>
+        /* Thanh nhap lieu chinh (doi mau dong bo theo anh nen khung chat + safe-area iOS) */
+        <form
+          onSubmit={handleSubmit}
+          className={`p-2 sm:p-2.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] flex items-end gap-1 sm:gap-1.5 border-t transition-colors ${wallpaper?.composerCls || 'bg-white border-slate-200'}`}
+        >
           <input
             ref={fileInputRef}
             type="file"
             multiple
             className="hidden"
-            accept="image/*,.jfif,.bmp,.avif,.pdf,.txt,.zip,.csv,.doc,.docx,.xls,.xlsx,.mp3,.wav,.ogg,.m4a,.webm"
+            accept="image/*,video/*,.mp4,.mov,.m4v,.3gp,.jfif,.bmp,.avif,.pdf,.txt,.zip,.csv,.doc,.docx,.xls,.xlsx,.mp3,.wav,.ogg,.m4a,.webm"
             onChange={(e) => {
               if (e.target.files?.length) appendFiles(e.target.files);
               e.target.value = '';
@@ -638,7 +662,7 @@ export default function ChatComposer({
                 disabled={disabled}
                 onClick={() => fileInputRef.current?.click()}
                 className="p-2 rounded-xl text-slate-500 hover:text-indigo-600 hover:bg-slate-100 disabled:opacity-40 transition"
-                title="Đính kèm ảnh hoặc tệp (tối đa 5MB/tệp, kéo thả hoặc Ctrl+V)"
+                title="Đính kèm ảnh, video MP4 (≤25MB) hoặc tệp (≤10MB)"
               >
                 <Paperclip className="w-4 h-4" />
               </button>
@@ -697,16 +721,17 @@ export default function ChatComposer({
                 ? 'Thêm chú thích cho tệp (tùy chọn) rồi nhấn Gửi...'
                 : placeholder
             }
-            className="flex-1 min-w-0 px-3.5 py-2 rounded-xl border border-slate-300 bg-white text-slate-900 text-sm leading-5 max-h-32 overflow-y-auto resize-none focus:outline-none focus:ring-2 focus:ring-indigo-500 disabled:bg-slate-100"
+            className="flex-1 min-w-0 px-3 sm:px-3.5 py-2 rounded-xl border border-slate-300 bg-white text-slate-900 text-base sm:text-sm leading-5 max-h-32 overflow-y-auto resize-none focus:outline-none focus:ring-2 focus:ring-indigo-500 disabled:bg-slate-100"
           />
 
           <button
             type="submit"
             disabled={disabled || uploading || (!text.trim() && pendingFiles.length === 0)}
-            className={`px-4 py-2 rounded-xl text-sm font-medium inline-flex items-center gap-1.5 disabled:opacity-50 shrink-0 ${accentBtnCls}`}
+            className={`px-3 sm:px-4 py-2 rounded-xl text-sm font-medium inline-flex items-center gap-1.5 disabled:opacity-50 shrink-0 ${accentBtnCls}`}
+            aria-label={uploading ? 'Đang tải lên' : editingMsg ? 'Lưu' : 'Gửi tin nhắn'}
           >
             <Send className="w-4 h-4" />
-            <span>{uploading ? 'Đang tải...' : editingMsg ? 'Lưu' : 'Gửi'}</span>
+            <span className="hidden sm:inline">{uploading ? 'Đang tải...' : editingMsg ? 'Lưu' : 'Gửi'}</span>
           </button>
         </form>
       )}

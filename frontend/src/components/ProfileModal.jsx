@@ -212,8 +212,8 @@ export default function ProfileModal({ isOpen, onClose, user, onUserUpdated }) {
             </div>
 
             <div className="mt-2.5 font-semibold text-base text-slate-900">{user.fullName}</div>
-            <div className="text-xs text-slate-500 flex items-center gap-2 mt-0.5">
-              <span>@{user.username}</span>
+            <div className="text-xs text-slate-500 flex items-center gap-2 mt-0.5 flex-wrap justify-center">
+              <span>{user.role === 'CUSTOMER' ? (user.phone || user.email || `@${user.username}`) : `@${user.username}`}</span>
               <span>·</span>
               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 font-medium">
                 <ShieldCheck className="w-3 h-3" />
@@ -281,50 +281,52 @@ export default function ProfileModal({ isOpen, onClose, user, onUserUpdated }) {
             </div>
           </form>
 
-          {/* Form doi mat khau */}
-          <form onSubmit={handleChangePassword} className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
-            <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-700">
-              <KeyRound className="w-3.5 h-3.5 text-slate-500" />
-              <span>Đổi mật khẩu</span>
-            </div>
-            <input
-              type="password"
-              required
-              value={currentPassword}
-              onChange={(e) => setCurrentPassword(e.target.value)}
-              placeholder="Mật khẩu hiện tại"
-              className="w-full px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500"
-            />
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          {/* Form doi mat khau (chi danh cho nhan vien hoac tai khoan dang nhap mat khau) */}
+          {(user.role === 'AGENT' || (!user.phone && !user.email)) && (
+            <form onSubmit={handleChangePassword} className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-700">
+                <KeyRound className="w-3.5 h-3.5 text-slate-500" />
+                <span>Đổi mật khẩu</span>
+              </div>
               <input
                 type="password"
                 required
-                minLength={4}
-                value={newPassword}
-                onChange={(e) => setNewPassword(e.target.value)}
-                placeholder="Mật khẩu mới"
-                className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                value={currentPassword}
+                onChange={(e) => setCurrentPassword(e.target.value)}
+                placeholder="Mật khẩu hiện tại"
+                className="w-full px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-base sm:text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500"
               />
-              <input
-                type="password"
-                required
-                minLength={4}
-                value={confirmPassword}
-                onChange={(e) => setConfirmPassword(e.target.value)}
-                placeholder="Nhập lại mật khẩu mới"
-                className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500"
-              />
-            </div>
-            <div className="flex justify-end">
-              <button
-                type="submit"
-                disabled={savingPassword}
-                className="px-3.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-900 text-white text-xs font-medium disabled:opacity-50"
-              >
-                {savingPassword ? 'Đang cập nhật...' : 'Cập nhật mật khẩu'}
-              </button>
-            </div>
-          </form>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <input
+                  type="password"
+                  required
+                  minLength={8}
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  placeholder="Mật khẩu mới"
+                  className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-base sm:text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                />
+                <input
+                  type="password"
+                  required
+                  minLength={8}
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  placeholder="Nhập lại mật khẩu mới"
+                  className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-base sm:text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                />
+              </div>
+              <div className="flex justify-end">
+                <button
+                  type="submit"
+                  disabled={savingPassword}
+                  className="px-3.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-900 text-white text-xs font-medium disabled:opacity-50"
+                >
+                  {savingPassword ? 'Đang cập nhật...' : 'Cập nhật mật khẩu'}
+                </button>
+              </div>
+            </form>
+          )}
         </div>
       </div>
     </div>

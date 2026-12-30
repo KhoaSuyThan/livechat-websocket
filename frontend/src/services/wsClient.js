@@ -348,14 +348,14 @@ export class LiveChatWsClient {
     };
   }
 
-  sendRecallMessage(sessionId, messageId) {
+  sendRecallMessage(sessionId, messageId, scope = 'EVERYONE') {
     if (!sessionId || !messageId) return false;
     return this.sendRawPacket({
       type: 'MSG_RECALL',
       sessionId,
       senderId: this.user.id,
       timestamp: new Date().toISOString(),
-      payload: { messageId }
+      payload: { messageId, scope }
     });
   }
 
